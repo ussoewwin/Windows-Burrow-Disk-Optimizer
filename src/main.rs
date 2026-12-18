@@ -2768,8 +2768,8 @@ impl App {
             C_TEXT2,
         );
         let reboot_btn_r = Rect::from_min_size(
-            Pos2::new(rect.max.x - 206.0, log_title_y - 12.0),
-            Vec2::new(206.0, 24.0),
+            Pos2::new(rect.max.x - 300.0, log_title_y - 12.0),
+            Vec2::new(300.0, 24.0),
         );
         if self
             .button(ui, reboot_btn_r, t(lang, "BtnRebootDelete"), Color32::from_rgb(58, 44, 16), C_AMBER, 12.0, 5, !busy)
@@ -2789,7 +2789,7 @@ impl App {
         }
         if !self.cleanup_reboot_msg.is_empty() && !running {
             ui.painter().text(
-                Pos2::new(rect.max.x - 216.0, log_title_y),
+                Pos2::new(rect.max.x - 310.0, log_title_y),
                 Align2::RIGHT_CENTER,
                 self.cleanup_reboot_msg.as_str(),
                 FontId::proportional(12.0),

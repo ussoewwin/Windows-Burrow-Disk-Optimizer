@@ -312,7 +312,7 @@ const JA: &[(&str, &str)] = &[
     ("SmartDisable", "無効化"),
     ("SmartApplied", "AAM/APM 設定を適用しました"),
     ("CleanRebootMsg", "次回の通常再起動時に削除: {0:N0} 件 ({1:F2} GB)"),
-    ("BtnRebootDelete", "再起動時に削除"),
+    ("BtnRebootDelete", "ユーザー一時ファイルを再起動時に削除"),
 ];
 
 const EN: &[(&str, &str)] = &[
@@ -494,7 +494,7 @@ const EN: &[(&str, &str)] = &[
     ("SmartDisable", "Disable"),
     ("SmartApplied", "AAM/APM setting applied"),
     ("CleanRebootMsg", "Scheduled for deletion at next normal boot: {0:N0} items ({1:F2} GB)"),
-    ("BtnRebootDelete", "Delete at next reboot"),
+    ("BtnRebootDelete", "Delete user temp files at next reboot"),
 ];
 
 const CS: &[(&str, &str)] = &[
@@ -676,7 +676,7 @@ const CS: &[(&str, &str)] = &[
     ("SmartDisable", "禁用"),
     ("SmartApplied", "已应用 AAM/APM 设置"),
     ("CleanRebootMsg", "已计划在下次正常启动时删除: {0:N0} 项 ({1:F2} GB)"),
-    ("BtnRebootDelete", "下次重启时删除"),
+    ("BtnRebootDelete", "下次重启时删除用户临时文件"),
 ];
 
 const CT: &[(&str, &str)] = &[
@@ -858,7 +858,7 @@ const CT: &[(&str, &str)] = &[
     ("SmartDisable", "停用"),
     ("SmartApplied", "已套用 AAM/APM 設定"),
     ("CleanRebootMsg", "已排定於下次正常啟動時刪除: {0:N0} 項 ({1:F2} GB)"),
-    ("BtnRebootDelete", "下次啟動時刪除"),
+    ("BtnRebootDelete", "下次啟動時刪除使用者暫存檔案"),
 ];
 
 const FR: &[(&str, &str)] = &[
@@ -1040,7 +1040,7 @@ const FR: &[(&str, &str)] = &[
     ("SmartDisable", "Désactiver"),
     ("SmartApplied", "Paramètre AAM/APM appliqué"),
     ("CleanRebootMsg", "Suppression planifiée au prochain démarrage normal : {0:N0} éléments ({1:F2} Go)"),
-    ("BtnRebootDelete", "Supprimer au prochain redémarrage"),
+    ("BtnRebootDelete", "Supprimer les fichiers temp. utilisateur au redémarrage"),
 ];
 
 const ES: &[(&str, &str)] = &[
@@ -1222,5 +1222,5 @@ const ES: &[(&str, &str)] = &[
     ("SmartDisable", "Desactivar"),
     ("SmartApplied", "Ajuste AAM/APM aplicado"),
     ("CleanRebootMsg", "Eliminación programada para el próximo arranque normal: {0:N0} elementos ({1:F2} GB)"),
-    ("BtnRebootDelete", "Eliminar al próximo reinicio"),
+    ("BtnRebootDelete", "Eliminar archivos temporales de usuario al reiniciar"),
 ];
