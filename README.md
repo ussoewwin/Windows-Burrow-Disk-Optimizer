@@ -19,14 +19,20 @@
   - **Stage 2 — Extent mapping**: Cluster LCN layout, free-space boundaries, and fragmented extents.
   - **Stage 3 — Native Windows optimization**: `Optimize-Volume -ReTrim -SlabConsolidate` for SSDs and `-Defrag` for HDDs, with a real-time 62 × 15 cluster block map and a per-file detail table.
 - **Boot-time optimization options**: Pagefile / hibernation, MFT, system files, registry hives, and specified files, with a history view and a status-aware mascot emblem.
-- **Native System Cleanup**: Seven built-in targets with asynchronous scanning, per-item checkboxes, a live execution log, and automatic drive-capacity refresh after cleanup. No external scripts are used:
+- **Native System Cleanup**: Thirteen built-in targets with asynchronous scanning, per-item checkboxes, a live execution log, and automatic drive-capacity refresh after cleanup. No external scripts are used:
   1. Glary Utilities bloated logs
-  2. Rust Cargo caches (`git` / `registry`, `bin` preserved)
+  2. Rust Cargo & `target` build caches (`.cargo\git` / `.cargo\registry` plus discovered `target\` directories under local Rust projects; `.cargo\bin` preserved)
   3. Python package caches (`pip\cache` / `uv`)
   4. General / AI caches (`~\.cache`, including `torch` and `huggingface`)
   5. User Temp files (`%LOCALAPPDATA%\Temp`, including `scoped_dir*` browser profile leftovers)
-  6. Orphaned Windows Installer packages — active packages are protected by a direct registry `LocalPackage` cross-check
-  7. Windows WinSxS component store via `dism.exe /Online /Cleanup-Image /StartComponentCleanup /ResetBase`
+  6. Topaz Video preview & thumbnail caches (`Documents\Topaz Video Projects\*\previews` & `thumbnails`; `project.tvai` preserved)
+  7. Ollama updater leftovers (`%LOCALAPPDATA%\Ollama\updates_v2` / `updates`; models preserved)
+  8. DriverUpdater download cache (`%LOCALAPPDATA%\DriverUpdater\Downloads`)
+  9. AppData dev / build / updater caches (`npm-cache`, `puccinialin`, `ort.pyke.io`, `zwork-updater`)
+  10. Playwright browser binaries (`%LOCALAPPDATA%\ms-playwright`)
+  11. Old unused DriverStore driver packages — active class drivers are protected via `Control\Class` registry lookup and removed safely with `pnputil /delete-driver` (never `/force`)
+  12. Orphaned Windows Installer packages — active packages are protected by a direct registry `LocalPackage` cross-check
+  13. Windows WinSxS component store via `dism.exe /Online /Cleanup-Image /StartComponentCleanup /ResetBase`
 - **Native Disk Benchmark**: Built-in sequential and random transfer-speed benchmark implemented directly on Win32 unbuffered asynchronous I/O (`FILE_FLAG_NO_BUFFERING`, `FILE_FLAG_OVERLAPPED`, and I/O Completion Ports) with no external benchmark binary. Supports four standard workloads (`SEQ1M Q8T1`, `SEQ1M Q1T1`, `RND4K Q32T1`, `RND4K Q1T1`), selectable pass counts (`1 / 3 / 5`) and test file sizes (`256 MiB / 512 MiB / 1 GiB / 2 GiB`), read-first execution with inter-phase cooldown, steady-state 5-second measurement after warm-up, peak MB/s reporting, and automatic cleanup of the temporary `DiskOptimizerBench.tmp` test file.
 - **Native Disk Health (S.M.A.R.T.)**: Pure Rust Win32 storage health monitor supporting PCIe NVMe (`IOCTL_STORAGE_QUERY_PROPERTY` Identify + Health Log Page `0x02` and SetupAPI/CfgMgr32 PCIe link speed & width), SATA/ATA (`IOCTL_ATA_PASS_THROUGH` / `SMART_RCV_DRIVE_DATA`) with vendor-specific SSD life & host read/write decoding (Samsung, Crucial/Micron, WD/SanDisk, Intel/Solidigm, Kingston, Kioxia/Toshiba, and generic Phison/SMI controllers), standard USB SAT (`IOCTL_SCSI_PASS_THROUGH_DIRECT`), and major USB-NVMe bridges (**Realtek RTL9210**, **ASMedia ASM236x**, **JMicron JMS583**). Includes localized S.M.A.R.T. attribute tables across all 6 languages with HEX/DEC toggle, configurable auto-refresh (`OFF / 1m / 5m / 10m`) with native Win32 tray alert balloons for high temperature or degraded health, persistent temperature/health history graphs (`smart_history.csv`), SATA AAM/APM control (`SET FEATURES 0xEF`), and one-click clipboard report export.
 - **Six-language interface**: English, Japanese (`日本語`), Simplified Chinese (`简体中文`), Traditional Chinese (`繁體中文`), French (`Français`), Spanish (`Español`), switchable at runtime from Settings.
@@ -50,7 +56,7 @@ A master toggle, five target checkboxes, and the history table of files handled 
 
 ### System Cleanup
 
-The reclaimable size and file count for the selected categories are shown at the top. **Scan** refreshes the estimate; **Run Cleanup** deletes the selected targets and streams progress and results into the execution log. The installer row shows how many active packages are protected.
+The reclaimable size and file count for the selected categories are shown at the top. **Scan** refreshes the estimate; **Run Cleanup** deletes the selected targets and streams progress and results into the execution log. The installer and DriverStore rows show how many active packages are protected.
 
 <img src="png/06_systemcleanup.png" width="500" alt="System Cleanup tab" />
 
@@ -132,15 +138,21 @@ These options are stored and displayed only; no boot-execute session is register
 
 ### 4. System Cleanup
 
-The **System Cleanup** tab scans reclaimable space on entry and offers seven independent targets. All seven are enabled by default; clear the checkboxes for any category you want to keep.
+The **System Cleanup** tab scans reclaimable space on entry and offers thirteen independent targets in a scrollable list. All thirteen are enabled by default; clear the checkboxes for any category you want to keep.
 
 | Target | What is removed | Protection |
 |---|---|---|
 | Glary Utilities logs | Accumulated cleaner logs | Files in use are skipped |
-| Rust Cargo cache | `.cargo\git` and `.cargo\registry` | `.cargo\bin` is never touched |
+| Rust Cargo & `target` build cache | `.cargo\git`, `.cargo\registry`, and discovered local Rust project `target\` directories | `.cargo\bin` is never touched |
 | Python package cache | `pip\cache` and `uv` | Locked files are skipped |
 | General / AI cache | `~\.cache`, including `torch` and `huggingface` | Locked files are skipped |
 | User Temp files | `%LOCALAPPDATA%\Temp` (`scoped_dir*`, stray temp folders/files) | Locked files and NTFS reparse points are skipped |
+| Topaz Video cache | `Documents\Topaz Video Projects\*\previews` and `thumbnails` | `project.tvai` is preserved |
+| Ollama updater leftovers | `%LOCALAPPDATA%\Ollama\updates_v2` and `updates` | Downloaded models under `~\.ollama` are preserved |
+| DriverUpdater download cache | `%LOCALAPPDATA%\DriverUpdater\Downloads` | Locked files are skipped |
+| AppData dev / build / updater caches | `%LOCALAPPDATA%\npm-cache`, `puccinialin`, `ort.pyke.io`, `zwork-updater` | Locked files are skipped |
+| Playwright browser binaries | `%LOCALAPPDATA%\ms-playwright` | Locked files are skipped |
+| Old unused DriverStore drivers | Unreferenced `oem*.inf` driver packages via `pnputil /delete-driver` | Active `Control\Class` drivers are protected; `/force` is never passed |
 | Orphaned installers | `.msi` / `.msp` under `C:\Windows\Installer` | Active packages are identified through the registry `LocalPackage` values and kept; the protected count is shown on the row |
 | WinSxS component store | Component-store compaction | Runs `dism.exe /Online /Cleanup-Image /StartComponentCleanup /ResetBase` on a background thread |
 
@@ -221,6 +233,12 @@ Cleanup_Cache=True
 Cleanup_Installer=True
 Cleanup_WinSxS=True
 Cleanup_Temp=True
+Cleanup_DriverStore=True
+Cleanup_Topaz=True
+Cleanup_OllamaUpd=True
+Cleanup_DrvUpdDl=True
+Cleanup_DevLocal=True
+Cleanup_Playwright=True
 Smart_AutoRefreshMin=0
 Smart_WarnTemp=55
 ```
