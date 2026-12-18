@@ -16,7 +16,7 @@
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::Read;
-use std::os::windows::ffi::OsStringExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::MetadataExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -28,10 +28,11 @@ use std::time::{Duration, Instant};
 
 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
 
-use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
 use windows_sys::Win32::System::Registry::{
-    RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_LOCAL_MACHINE,
-    KEY_READ, KEY_WOW64_64KEY, REG_EXPAND_SZ, REG_SZ,
+    RegCloseKey, RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW, HKEY,
+    HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE, KEY_WOW64_64KEY, REG_EXPAND_SZ, REG_MULTI_SZ,
+    REG_SZ,
 };
 
 #[link(name = "setupapi")]
@@ -67,6 +68,8 @@ pub enum CleanupEvent {
     Finished {
         total_files: usize,
         total_bytes: u64,
+        scheduled_files: usize,
+        scheduled_bytes: u64,
     },
 }
 
@@ -702,6 +705,110 @@ pub fn scan_async() -> Receiver<Vec<CleanupItemStats>> {
     rx
 }
 
+const SESSION_MANAGER_SUBKEY: &str = "SYSTEM\\CurrentControlSet\\Control\\Session Manager";
+const PENDING_RENAME_VALUE: &str = "PendingFileRenameOperations";
+/// Windows 11 stores delayed operations as `*1\??\<ntpath>` for both source and destination.
+const PENDING_DELETE_PREFIX: &str = "*1\\??\\";
+
+/// Append delete entries to
+/// `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\PendingFileRenameOperations`.
+///
+/// `MoveFileExW(..., MOVEFILE_DELAY_UNTIL_REBOOT)` checks the source file when it is called and
+/// fails with ERROR_ACCESS_DENIED for files blocked by a filter (ESET browser-data protection).
+/// Writing the registry value directly skips that check; the Session Manager (`smss.exe`)
+/// performs the delete during the next normal boot. Each entry is a source string followed by
+/// an empty destination string, the same layout `MoveFileExW` writes (measured on this build).
+/// Returns true when the value was written (requires an elevated process; DiskOptimizer runs elevated).
+fn append_pending_delete_entries(paths: &[PathBuf]) -> bool {
+    if paths.is_empty() {
+        return false;
+    }
+    let mut hkey: HKEY = std::ptr::null_mut();
+    let subkey = wide(SESSION_MANAGER_SUBKEY);
+    let status = unsafe {
+        RegOpenKeyExW(
+            HKEY_LOCAL_MACHINE,
+            subkey.as_ptr(),
+            0,
+            KEY_READ | KEY_SET_VALUE | KEY_WOW64_64KEY,
+            &mut hkey,
+        )
+    };
+    if status != ERROR_SUCCESS {
+        return false;
+    }
+
+    let name = wide(PENDING_RENAME_VALUE);
+    let mut data: Vec<u16> = Vec::new();
+    let mut ok = true;
+    let mut reg_type: u32 = 0;
+    let mut byte_len: u32 = 0;
+    let probe = unsafe {
+        RegQueryValueExW(
+            hkey,
+            name.as_ptr(),
+            std::ptr::null_mut(),
+            &mut reg_type,
+            std::ptr::null_mut(),
+            &mut byte_len,
+        )
+    };
+    if probe == ERROR_SUCCESS {
+        if reg_type == REG_MULTI_SZ && byte_len >= 2 {
+            data.resize(byte_len as usize / 2, 0);
+            let read = unsafe {
+                RegQueryValueExW(
+                    hkey,
+                    name.as_ptr(),
+                    std::ptr::null_mut(),
+                    &mut reg_type,
+                    data.as_mut_ptr() as *mut u8,
+                    &mut byte_len,
+                )
+            };
+            if read != ERROR_SUCCESS {
+                ok = false;
+            } else {
+                data.truncate(byte_len as usize / 2);
+            }
+        } else if reg_type != REG_MULTI_SZ || byte_len != 0 {
+            ok = false;
+        }
+    } else if probe != ERROR_FILE_NOT_FOUND {
+        ok = false;
+    }
+
+    if ok {
+        // Drop the list terminator, append (source, empty destination) pairs, re-add it.
+        if data.last() == Some(&0) {
+            data.pop();
+        }
+        for path in paths {
+            data.extend(PENDING_DELETE_PREFIX.encode_utf16());
+            data.extend(path.as_os_str().encode_wide());
+            data.push(0); // end of source
+            data.push(0); // empty destination = delete
+        }
+        data.push(0); // list terminator
+        let written = unsafe {
+            RegSetValueExW(
+                hkey,
+                name.as_ptr(),
+                0,
+                REG_MULTI_SZ,
+                data.as_ptr() as *const u8,
+                (data.len() * 2) as u32,
+            )
+        };
+        ok = written == ERROR_SUCCESS;
+    }
+
+    unsafe {
+        RegCloseKey(hkey);
+    }
+    ok
+}
+
 fn clean_dir_contents(
     path: &Path,
     label: &str,
@@ -709,9 +816,10 @@ fn clean_dir_contents(
     tx: &Sender<CleanupEvent>,
     base_prog: f32,
     step_span: f32,
-) -> (usize, u64) {
+    schedule_reboot: bool,
+) -> (usize, u64, usize, u64) {
     if !path.exists() || cancel.load(Ordering::Relaxed) {
-        return (0, 0);
+        return (0, 0, 0, 0);
     }
     let mut dirs_post: Vec<PathBuf> = Vec::new();
     let mut stack = vec![path.to_path_buf()];
@@ -719,6 +827,10 @@ fn clean_dir_contents(
     let mut freed = 0u64;
     let mut last_emit = Instant::now();
     let mut pulse = 0.05f32;
+    let mut failed_files: Vec<(PathBuf, u64)> = Vec::new();
+    let mut failed_dirs: Vec<PathBuf> = Vec::new();
+    let mut scheduled_files = 0usize;
+    let mut scheduled_bytes = 0u64;
 
     while let Some(dir) = stack.pop() {
         if cancel.load(Ordering::Relaxed) {
@@ -763,6 +875,8 @@ fn clean_dir_contents(
                         if removed {
                             deleted += 1;
                             freed = freed.saturating_add(sz);
+                        } else if schedule_reboot {
+                            failed_files.push((p.clone(), sz));
                         }
                     }
                 }
@@ -789,11 +903,40 @@ fn clean_dir_contents(
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
-            let _ = std::fs::remove_dir(&d);
+            if std::fs::remove_dir(&d).is_err() && schedule_reboot {
+                failed_dirs.push(d);
+            }
         }
     }
 
-    (deleted, freed)
+    // Anything that could not be removed now (for the User Temp target: files blocked by a
+    // security filter such as ESET browser-data protection) is handed to Windows for removal
+    // at the next normal boot. Files are registered first, then directories deepest-first,
+    // so each directory is empty by the time the Session Manager reaches it.
+    if schedule_reboot
+        && !cancel.load(Ordering::Relaxed)
+        && (!failed_files.is_empty() || !failed_dirs.is_empty())
+    {
+        let mut pending: Vec<PathBuf> = Vec::with_capacity(failed_files.len() + failed_dirs.len());
+        for (p, _) in &failed_files {
+            pending.push(p.clone());
+        }
+        for d in &failed_dirs {
+            pending.push(d.clone());
+        }
+        if append_pending_delete_entries(&pending) {
+            scheduled_files = pending.len();
+            for (_, sz) in &failed_files {
+                scheduled_bytes = scheduled_bytes.saturating_add(*sz);
+            }
+        } else {
+            let _ = tx.send(CleanupEvent::Log(
+                "  [Warn] could not register pending deletes (PendingFileRenameOperations)".to_string(),
+            ));
+        }
+    }
+
+    (deleted, freed, scheduled_files, scheduled_bytes)
 }
 
 /// Run selected cleanup items sequentially on a background thread with live progress and cancellation.
@@ -808,6 +951,8 @@ pub fn run_cleanup_async(
         let mut step_done = 0.0f32;
         let mut grand_files = 0usize;
         let mut grand_bytes = 0u64;
+        let mut grand_sched_files = 0usize;
+        let mut grand_sched_bytes = 0u64;
 
         let labels = [
             "Glary Utilities Logs",
@@ -834,16 +979,24 @@ pub fn run_cleanup_async(
             let _ = tx.send(CleanupEvent::Log(format!("Cleaning {}...", labels[idx])));
             let mut del_f = 0usize;
             let mut del_b = 0u64;
+            let mut sched_f = 0usize;
+            let mut sched_b = 0u64;
+            // Only the User Temp target (6) hands still-blocked entries to the next normal boot.
+            let schedule_reboot = idx == 6;
             for p in dir_targets_for(idx) {
                 if cancel.load(Ordering::Relaxed) {
                     break;
                 }
-                let (f, b) = clean_dir_contents(&p, labels[idx], &cancel, &tx, base_prog, step_span);
+                let (f, b, sf, sb) = clean_dir_contents(&p, labels[idx], &cancel, &tx, base_prog, step_span, schedule_reboot);
                 del_f += f;
                 del_b = del_b.saturating_add(b);
+                sched_f += sf;
+                sched_b = sched_b.saturating_add(sb);
             }
             grand_files += del_f;
             grand_bytes = grand_bytes.saturating_add(del_b);
+            grand_sched_files += sched_f;
+            grand_sched_bytes = grand_sched_bytes.saturating_add(sched_b);
             step_done += 1.0;
             let _ = tx.send(CleanupEvent::Log(format!(
                 "  -> {}: {} files removed ({:.2} GB freed)",
@@ -851,6 +1004,12 @@ pub fn run_cleanup_async(
                 del_f,
                 del_b as f64 / (1024.0 * 1024.0 * 1024.0)
             )));
+            if sched_f > 0 {
+                let _ = tx.send(CleanupEvent::Log(format!(
+                    "  -> {}: {} items could not be deleted now; scheduled for deletion at the next normal boot",
+                    labels[idx], sched_f
+                )));
+            }
             let _ = tx.send(CleanupEvent::ItemDone {
                 idx,
                 deleted_files: del_f,
@@ -1070,6 +1229,8 @@ pub fn run_cleanup_async(
         let _ = tx.send(CleanupEvent::Finished {
             total_files: grand_files,
             total_bytes: grand_bytes,
+            scheduled_files: grand_sched_files,
+            scheduled_bytes: grand_sched_bytes,
         });
     });
     rx

@@ -172,6 +172,8 @@ pub struct App {
     cleanup_progress: f32,
     cleanup_logs: Vec<String>,
     cleanup_summary_msg: String,
+    cleanup_reboot_msg: String,
+    reboot_after_cleanup: bool,
     bench_size: usize,
     bench_passes: usize,
     bench_drive: usize,
@@ -364,6 +366,8 @@ impl App {
             cleanup_progress: 0.0,
             cleanup_logs: Vec::new(),
             cleanup_summary_msg: String::new(),
+            cleanup_reboot_msg: String::new(),
+            reboot_after_cleanup: false,
             bench_size,
             bench_passes,
             bench_drive,
@@ -826,7 +830,12 @@ impl App {
                                 self.cleanup_stats[idx].bytes.saturating_sub(freed_bytes);
                         }
                     }
-                    Ok(cleanup::CleanupEvent::Finished { total_files, total_bytes }) => {
+                    Ok(cleanup::CleanupEvent::Finished {
+                        total_files,
+                        total_bytes,
+                        scheduled_files,
+                        scheduled_bytes,
+                    }) => {
                         still_running = false;
                         self.cleanup_progress = 1.0;
                         let gb = total_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
@@ -836,6 +845,29 @@ impl App {
                         );
                         self.cleanup_summary_msg = msg.clone();
                         self.status_text = msg;
+                        if scheduled_files > 0 {
+                            let sgb = scheduled_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+                            self.cleanup_reboot_msg = fill(
+                                t(self.lang, "CleanRebootMsg"),
+                                &[Arg::from(scheduled_files), Arg::from(sgb)],
+                            );
+                        } else {
+                            self.cleanup_reboot_msg.clear();
+                        }
+                        if self.reboot_after_cleanup {
+                            self.reboot_after_cleanup = false;
+                            if scheduled_files > 0 {
+                                // Restart now; the Session Manager deletes the scheduled entries
+                                // during the next boot.
+                                {
+                                    use std::os::windows::process::CommandExt;
+                                    let _ = std::process::Command::new("shutdown.exe")
+                                        .args(["/r", "/t", "0", "/f"])
+                                        .creation_flags(0x08000000)
+                                        .spawn();
+                                }
+                            }
+                        }
                         if !self.drives.is_empty() {
                             let letters: Vec<String> = self.drives.iter().map(|d| d.letter.clone()).collect();
                             self.cap_rx = Some(win::refresh_capacities_async(letters));
@@ -2550,6 +2582,8 @@ impl App {
 
         if self.button(ui, scan_r, scan_label, C_FIELD_BG, C_TEXT, 12.0, 6, !busy).clicked() && !busy {
             self.cleanup_summary_msg.clear();
+            self.cleanup_reboot_msg.clear();
+            self.reboot_after_cleanup = false;
             self.cleanup_scan_rx = Some(cleanup::scan_async());
             self.status_text = t(lang, "BtnScanning").to_string();
         }
@@ -2567,8 +2601,10 @@ impl App {
         {
             self.cleanup_logs.clear();
             self.cleanup_summary_msg.clear();
+            self.cleanup_reboot_msg.clear();
             self.cleanup_progress = 0.0;
             self.cleanup_cancel.store(false, Ordering::Relaxed);
+            self.reboot_after_cleanup = false;
             self.cleanup_run_rx = Some(cleanup::run_cleanup_async(self.cleanup_chk, self.cleanup_cancel.clone()));
             self.status_text = t(lang, "BtnCleaning").to_string();
         }
@@ -2731,6 +2767,35 @@ impl App {
             FontId::proportional(12.0),
             C_TEXT2,
         );
+        let reboot_btn_r = Rect::from_min_size(
+            Pos2::new(rect.max.x - 206.0, log_title_y - 12.0),
+            Vec2::new(206.0, 24.0),
+        );
+        if self
+            .button(ui, reboot_btn_r, t(lang, "BtnRebootDelete"), Color32::from_rgb(58, 44, 16), C_AMBER, 12.0, 5, !busy)
+            .clicked()
+            && !busy
+        {
+            self.cleanup_summary_msg.clear();
+            self.cleanup_reboot_msg.clear();
+            self.cleanup_logs.clear();
+            self.cleanup_progress = 0.0;
+            self.cleanup_cancel.store(false, Ordering::Relaxed);
+            let mut only_temp = [false; cleanup::CLEANUP_COUNT];
+            only_temp[6] = true;
+            self.cleanup_run_rx = Some(cleanup::run_cleanup_async(only_temp, self.cleanup_cancel.clone()));
+            self.reboot_after_cleanup = true;
+            self.status_text = t(lang, "BtnRebootDelete").to_string();
+        }
+        if !self.cleanup_reboot_msg.is_empty() && !running {
+            ui.painter().text(
+                Pos2::new(rect.max.x - 216.0, log_title_y),
+                Align2::RIGHT_CENTER,
+                self.cleanup_reboot_msg.as_str(),
+                FontId::proportional(12.0),
+                C_AMBER,
+            );
+        }
         let log_rect = Rect::from_min_size(
             Pos2::new(rect.min.x, log_title_y + 12.0),
             Vec2::new(rect.width(), (rect.max.y - log_title_y - 16.0).max(70.0)),

@@ -311,6 +311,8 @@ const JA: &[(&str, &str)] = &[
     ("SmartAamTitle", "AAM (静音制御: 80=静音 〜 FE=高性能)"),
     ("SmartDisable", "無効化"),
     ("SmartApplied", "AAM/APM 設定を適用しました"),
+    ("CleanRebootMsg", "次回の通常再起動時に削除: {0:N0} 件 ({1:F2} GB)"),
+    ("BtnRebootDelete", "再起動時に削除"),
 ];
 
 const EN: &[(&str, &str)] = &[
@@ -491,6 +493,8 @@ const EN: &[(&str, &str)] = &[
     ("SmartAamTitle", "AAM (Acoustic Management: 80=Quiet .. FE=Performance)"),
     ("SmartDisable", "Disable"),
     ("SmartApplied", "AAM/APM setting applied"),
+    ("CleanRebootMsg", "Scheduled for deletion at next normal boot: {0:N0} items ({1:F2} GB)"),
+    ("BtnRebootDelete", "Delete at next reboot"),
 ];
 
 const CS: &[(&str, &str)] = &[
@@ -671,6 +675,8 @@ const CS: &[(&str, &str)] = &[
     ("SmartAamTitle", "AAM (静音管理: 80=静音 .. FE=性能)"),
     ("SmartDisable", "禁用"),
     ("SmartApplied", "已应用 AAM/APM 设置"),
+    ("CleanRebootMsg", "已计划在下次正常启动时删除: {0:N0} 项 ({1:F2} GB)"),
+    ("BtnRebootDelete", "下次重启时删除"),
 ];
 
 const CT: &[(&str, &str)] = &[
@@ -851,6 +857,8 @@ const CT: &[(&str, &str)] = &[
     ("SmartAamTitle", "AAM (靜音管理: 80=靜音 .. FE=效能)"),
     ("SmartDisable", "停用"),
     ("SmartApplied", "已套用 AAM/APM 設定"),
+    ("CleanRebootMsg", "已排定於下次正常啟動時刪除: {0:N0} 項 ({1:F2} GB)"),
+    ("BtnRebootDelete", "下次啟動時刪除"),
 ];
 
 const FR: &[(&str, &str)] = &[
@@ -1031,6 +1039,8 @@ const FR: &[(&str, &str)] = &[
     ("SmartAamTitle", "AAM (Acoustique : 80=Silencieux .. FE=Perf)"),
     ("SmartDisable", "Désactiver"),
     ("SmartApplied", "Paramètre AAM/APM appliqué"),
+    ("CleanRebootMsg", "Suppression planifiée au prochain démarrage normal : {0:N0} éléments ({1:F2} Go)"),
+    ("BtnRebootDelete", "Supprimer au prochain redémarrage"),
 ];
 
 const ES: &[(&str, &str)] = &[
@@ -1211,4 +1221,6 @@ const ES: &[(&str, &str)] = &[
     ("SmartAamTitle", "AAM (Acústica: 80=Silencio .. FE=Rendimiento)"),
     ("SmartDisable", "Desactivar"),
     ("SmartApplied", "Ajuste AAM/APM aplicado"),
+    ("CleanRebootMsg", "Eliminación programada para el próximo arranque normal: {0:N0} elementos ({1:F2} GB)"),
+    ("BtnRebootDelete", "Eliminar al próximo reinicio"),
 ];
