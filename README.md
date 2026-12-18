@@ -19,7 +19,7 @@
   - **Stage 2 — Extent mapping**: Cluster LCN layout, free-space boundaries, and fragmented extents.
   - **Stage 3 — Native Windows optimization**: `Optimize-Volume -ReTrim -SlabConsolidate` for SSDs and `-Defrag` for HDDs, with a real-time 62 × 15 cluster block map and a per-file detail table.
 - **Boot-time optimization options**: Pagefile / hibernation, MFT, system files, registry hives, and specified files, with a history view and a status-aware mascot emblem.
-- **Native System Cleanup**: Thirteen built-in targets with asynchronous scanning, per-item checkboxes, a live execution log, and automatic drive-capacity refresh after cleanup. No external scripts are used:
+- **Native System Cleanup**: Thirteen built-in targets with asynchronous scanning, per-item checkboxes, a live execution log, and automatic drive-capacity refresh after cleanup. A **Delete user temp files at next reboot** button schedules User Temp files that cannot be deleted now (for example, files blocked by a security filter) for removal at the next normal boot and restarts Windows automatically. No external scripts are used:
   1. Glary Utilities bloated logs
   2. Rust Cargo & `target` build caches (`.cargo\git` / `.cargo\registry` plus discovered `target\` directories under local Rust projects; `.cargo\bin` preserved)
   3. Python package caches (`pip\cache` / `uv`)
@@ -36,7 +36,7 @@
 - **Native Disk Benchmark**: Built-in sequential and random transfer-speed benchmark implemented directly on Win32 unbuffered asynchronous I/O (`FILE_FLAG_NO_BUFFERING`, `FILE_FLAG_OVERLAPPED`, and I/O Completion Ports) with no external benchmark binary. Supports four standard workloads (`SEQ1M Q8T1`, `SEQ1M Q1T1`, `RND4K Q32T1`, `RND4K Q1T1`), selectable pass counts (`1 / 3 / 5`) and test file sizes (`256 MiB / 512 MiB / 1 GiB / 2 GiB`), read-first execution with inter-phase cooldown, steady-state 5-second measurement after warm-up, peak MB/s reporting, and automatic cleanup of the temporary `DiskOptimizerBench.tmp` test file.
 - **Native Disk Health (S.M.A.R.T.)**: Pure Rust Win32 storage health monitor supporting PCIe NVMe (`IOCTL_STORAGE_QUERY_PROPERTY` Identify + Health Log Page `0x02` and SetupAPI/CfgMgr32 PCIe link speed & width), SATA/ATA (`IOCTL_ATA_PASS_THROUGH` / `SMART_RCV_DRIVE_DATA`) with vendor-specific SSD life & host read/write decoding (Samsung, Crucial/Micron, WD/SanDisk, Intel/Solidigm, Kingston, Kioxia/Toshiba, and generic Phison/SMI controllers), standard USB SAT (`IOCTL_SCSI_PASS_THROUGH_DIRECT`), and major USB-NVMe bridges (**Realtek RTL9210**, **ASMedia ASM236x**, **JMicron JMS583**). Includes localized S.M.A.R.T. attribute tables across all 6 languages with HEX/DEC toggle, configurable auto-refresh (`OFF / 1m / 5m / 10m`) with native Win32 tray alert balloons for high temperature or degraded health, persistent temperature/health history graphs (`smart_history.csv`), SATA AAM/APM control (`SET FEATURES 0xEF`), and one-click clipboard report export.
 - **Six-language interface**: English, Japanese (`日本語`), Simplified Chinese (`简体中文`), Traditional Chinese (`繁體中文`), French (`Français`), Spanish (`Español`), switchable at runtime from Settings.
-- **Persistent configuration**: Drive selection, per-drive action, boot-time toggles, cleanup toggles, and language are stored in `settings.txt` next to the executable.
+- **Persistent configuration**: Drive selection, per-drive action, boot-time toggles, cleanup toggles, benchmark settings, S.M.A.R.T. preferences, and language are stored in `settings.txt` next to the executable.
 
 ---
 
@@ -56,7 +56,7 @@ A master toggle, five target checkboxes, and the history table of files handled 
 
 ### System Cleanup
 
-The reclaimable size and file count for the selected categories are shown at the top. **Scan** refreshes the estimate; **Run Cleanup** deletes the selected targets and streams progress and results into the execution log. The installer and DriverStore rows show how many active packages are protected.
+The reclaimable size and file count for the selected categories are shown at the top. **Scan** refreshes the estimate; **Run Cleanup** deletes the selected targets and streams progress and results into the execution log. The installer and DriverStore rows show how many active packages are protected. **Delete user temp files at next reboot** runs the User Temp target only, registers files that cannot be deleted now in `PendingFileRenameOperations`, and restarts Windows so the Session Manager removes them during the next boot.
 
 <img src="png/06_systemcleanup.png" width="500" alt="System Cleanup tab" />
 
@@ -146,7 +146,7 @@ The **System Cleanup** tab scans reclaimable space on entry and offers thirteen 
 | Rust Cargo & `target` build cache | `.cargo\git`, `.cargo\registry`, and discovered local Rust project `target\` directories | `.cargo\bin` is never touched |
 | Python package cache | `pip\cache` and `uv` | Locked files are skipped |
 | General / AI cache | `~\.cache`, including `torch` and `huggingface` | Locked files are skipped |
-| User Temp files | `%LOCALAPPDATA%\Temp` (`scoped_dir*`, stray temp folders/files) | Locked files and NTFS reparse points are skipped |
+| User Temp files | `%LOCALAPPDATA%\Temp` (`scoped_dir*`, stray temp folders/files) | Locked files and NTFS reparse points are skipped; entries that cannot be deleted can be scheduled for removal at the next normal boot with the reboot button |
 | Topaz Video cache | `Documents\Topaz Video Projects\*\previews` and `thumbnails` | `project.tvai` is preserved |
 | Ollama updater leftovers | `%LOCALAPPDATA%\Ollama\updates_v2` and `updates` | Downloaded models under `~\.ollama` are preserved |
 | DriverUpdater download cache | `%LOCALAPPDATA%\DriverUpdater\Downloads` | Locked files are skipped |
@@ -157,6 +157,14 @@ The **System Cleanup** tab scans reclaimable space on entry and offers thirteen 
 | WinSxS component store | Component-store compaction | Runs `dism.exe /Online /Cleanup-Image /StartComponentCleanup /ResetBase` on a background thread |
 
 **Scan** refreshes the sizes and file counts. **Run Cleanup** deletes the selected categories in order and writes every step to the execution log, including DISM progress percentages. When it finishes, the summary reports the number of files removed and the space freed, and drive capacities are refreshed automatically.
+
+**Delete user temp files at next reboot** (the button at the right of the execution-log headline) handles User Temp files that cannot be deleted while Windows is running, for example files blocked by a security filter.
+
+- Only the **User Temp** target (`%LOCALAPPDATA%\Temp`) is processed; the other targets and their checkboxes are not touched.
+- Files that cannot be removed, and directories that remain non-empty, are appended to `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\PendingFileRenameOperations` (`REG_MULTI_SZ`: `*1\??\<path>` followed by an empty destination; files first, directories deepest-first).
+- When the cleanup finishes with at least one scheduled entry, DiskOptimizer runs `shutdown.exe /r /t 0 /f` so Windows restarts automatically; the Session Manager deletes the scheduled entries during that boot.
+- The scheduled count is shown beside the button (`Scheduled for deletion at next normal boot: N items (X GB)`) and in the execution log.
+- **Scan** and **Run Cleanup** never schedule a restart.
 
 ### 5. Disk Benchmark
 
@@ -239,11 +247,17 @@ Cleanup_OllamaUpd=True
 Cleanup_DrvUpdDl=True
 Cleanup_DevLocal=True
 Cleanup_Playwright=True
+Bench_Size=1 GiB
+Bench_Passes=3
+Bench_Drive=C:
+AutoStart=False
+MinimizeOnClose=False
+ColorblindMap=False
 Smart_AutoRefreshMin=0
 Smart_WarnTemp=55
 ```
 
-`Language` accepts `Japanese`, `English`, `ChineseSimp`, `ChineseTrad`, `French`, `Spanish`. The `<letter>:_Checked` and `<letter>:_Action` pairs are repeated for every enumerated drive; `_Action` is `trim`, `defrag`, or `freespace`. Boot-time and cleanup keys hold `True` or `False`. `Smart_AutoRefreshMin` accepts `0` (OFF), `1`, `5`, or `10`, and `Smart_WarnTemp` sets the alert threshold in °C (`45`–`85`, default `55`).
+`Language` accepts `Japanese`, `English`, `ChineseSimp`, `ChineseTrad`, `French`, `Spanish`. The `<letter>:_Checked` and `<letter>:_Action` pairs are repeated for every enumerated drive; `_Action` is `trim`, `defrag`, or `freespace`. Boot-time and cleanup keys hold `True` or `False`. `Bench_Size` accepts `256 MiB`, `512 MiB`, `1 GiB`, or `2 GiB`, `Bench_Passes` accepts `1`, `3`, or `5`, and `Bench_Drive` stores the drive letter selected on the Benchmark tab. `AutoStart`, `MinimizeOnClose`, and `ColorblindMap` hold `True` or `False`. `Smart_AutoRefreshMin` accepts `0` (OFF), `1`, `5`, or `10`, and `Smart_WarnTemp` sets the alert threshold in °C (`45`–`85`, default `55`).
 
 ---
 
