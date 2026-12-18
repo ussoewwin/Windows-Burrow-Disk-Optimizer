@@ -275,6 +275,12 @@ impl App {
             "Cleanup_Installer",
             "Cleanup_WinSxS",
             "Cleanup_Temp",
+            "Cleanup_DriverStore",
+            "Cleanup_Topaz",
+            "Cleanup_OllamaUpd",
+            "Cleanup_DrvUpdDl",
+            "Cleanup_DevLocal",
+            "Cleanup_Playwright",
         ];
         for (i, k) in cleanup_keys.iter().enumerate() {
             if let Some(v) = cfg.get(*k) {
@@ -480,6 +486,12 @@ impl App {
             "Cleanup_Installer",
             "Cleanup_WinSxS",
             "Cleanup_Temp",
+            "Cleanup_DriverStore",
+            "Cleanup_Topaz",
+            "Cleanup_OllamaUpd",
+            "Cleanup_DrvUpdDl",
+            "Cleanup_DevLocal",
+            "Cleanup_Playwright",
         ];
         for (i, k) in cleanup_keys.iter().enumerate() {
             lines.push(format!("{}={}", k, if self.cleanup_chk[i] { "True" } else { "False" }));
@@ -2494,7 +2506,10 @@ impl App {
 
             let mut sel_bytes = 0u64;
             let mut sel_files = 0usize;
-            for i in [0usize, 1, 2, 3, 4, 6] {
+            for i in 0..cleanup::CLEANUP_COUNT {
+                if i == 5 {
+                    continue;
+                }
                 if self.cleanup_chk[i] && i < self.cleanup_stats.len() {
                     sel_bytes = sel_bytes.saturating_add(self.cleanup_stats[i].bytes);
                     sel_files += self.cleanup_stats[i].files;
@@ -2558,81 +2573,142 @@ impl App {
             self.status_text = t(lang, "BtnCleaning").to_string();
         }
 
-        // Items card (7 rows)
+        // Items card (11 rows, scrollable so the log console always stays visible)
         let card_top = head.max.y + 12.0;
-        let card_h = 237.0;
+        let card_h = (rect.height() * 0.46).clamp(215.0, 290.0);
         let card = Rect::from_min_size(Pos2::new(rect.min.x, card_top), Vec2::new(rect.width(), card_h));
         ui.painter().rect_filled(card, CornerRadius::same(6), C_CARD_BG);
         ui.painter().rect_stroke(card, CornerRadius::same(6), Stroke::new(1.0, C_BORDER2), StrokeKind::Inside);
 
-        let items: [(usize, &str); 7] = [
+        let items: [(usize, &str); cleanup::CLEANUP_COUNT] = [
             (0, "CleanItemGlary"),
             (1, "CleanItemCargo"),
             (2, "CleanItemPython"),
             (3, "CleanItemCache"),
             (6, "CleanItemTemp"),
+            (8, "CleanItemTopaz"),
+            (9, "CleanItemOllamaUpd"),
+            (10, "CleanItemDrvUpdDl"),
+            (11, "CleanItemDevLocal"),
+            (12, "CleanItemPlaywright"),
+            (7, "CleanItemDriverStore"),
             (4, "CleanItemInstaller"),
             (5, "CleanItemWinSxS"),
         ];
-        let mut cy = card.min.y + 10.0;
-        for (i, key) in items {
-            let row_r = Rect::from_min_size(Pos2::new(card.min.x + 12.0, cy), Vec2::new(card.width() - 24.0, 30.0));
-            let checked = self.cleanup_chk[i];
-            let box_r = Rect::from_center_size(Pos2::new(row_r.min.x + 10.0, row_r.center().y), Vec2::splat(16.0));
+        let inner_card = card.shrink2(Vec2::new(8.0, 6.0));
+        let mut items_child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(inner_card)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        egui::ScrollArea::vertical()
+            .id_salt("cleanup_items_scroll")
+            .auto_shrink([false, false])
+            .show(&mut items_child, |ui| {
+                let scroll_w = (ui.available_width() - 4.0).max(200.0);
+                for (i, key) in items {
+                    let (row_r, resp) = ui.allocate_exact_size(
+                        Vec2::new(scroll_w, 29.0),
+                        if busy { Sense::hover() } else { Sense::click() },
+                    );
+                    let checked = self.cleanup_chk[i];
+                    let box_r = Rect::from_center_size(
+                        Pos2::new(row_r.min.x + 14.0, row_r.center().y),
+                        Vec2::splat(16.0),
+                    );
+                    if resp.hovered() && !busy {
+                        ui.painter().rect_filled(
+                            row_r,
+                            CornerRadius::same(4),
+                            C_FIELD_BG.linear_multiply(0.6),
+                        );
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    let p = ui.painter();
+                    p.rect_filled(
+                        box_r,
+                        CornerRadius::same(3),
+                        if checked { C_ACCENT } else { C_FIELD_BG },
+                    );
+                    p.rect_stroke(
+                        box_r,
+                        CornerRadius::same(3),
+                        Stroke::new(1.0, C_FIELD_BORDER),
+                        StrokeKind::Inside,
+                    );
+                    if checked {
+                        p.text(
+                            box_r.center(),
+                            Align2::CENTER_CENTER,
+                            "✓",
+                            FontId::proportional(11.0),
+                            Color32::from_rgb(8, 24, 18),
+                        );
+                    }
 
-            let resp = put_button(ui, row_r, "", Color32::TRANSPARENT, C_TEXT, 12.0, 4);
-            if resp.hovered() && !busy {
-                ui.painter().rect_filled(row_r, CornerRadius::same(4), C_FIELD_BG.linear_multiply(0.6));
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            let p = ui.painter();
-            p.rect_filled(box_r, CornerRadius::same(3), if checked { C_ACCENT } else { C_FIELD_BG });
-            p.rect_stroke(box_r, CornerRadius::same(3), Stroke::new(1.0, C_FIELD_BORDER), StrokeKind::Inside);
-            if checked {
-                p.text(box_r.center(), Align2::CENTER_CENTER, "✓", FontId::proportional(11.0), Color32::from_rgb(8, 24, 18));
-            }
-            p.text(
-                Pos2::new(box_r.max.x + 10.0, row_r.center().y),
-                Align2::LEFT_CENTER,
-                t(lang, key),
-                FontId::proportional(12.0),
-                C_TEXT,
-            );
+                    // Right-side size badge
+                    let stat = self.cleanup_stats.get(i).cloned().unwrap_or_default();
+                    let right_txt = if !self.cleanup_scanned && scanning {
+                        "...".to_string()
+                    } else if i == 5 {
+                        t(lang, "CleanDismNote").to_string()
+                    } else if i == 4 || i == 7 {
+                        let gb = stat.bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+                        let prot = fill(t(lang, "CleanProtected"), &[Arg::from(stat.protected)]);
+                        format!("{:.2} GB  ({})  |  {}", gb, stat.files, prot)
+                    } else {
+                        let gb = stat.bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+                        let mb = stat.bytes as f64 / (1024.0 * 1024.0);
+                        if gb >= 0.1 {
+                            format!("{:.2} GB  ({})", gb, stat.files)
+                        } else {
+                            format!("{:.1} MB  ({})", mb, stat.files)
+                        }
+                    };
+                    let right_col = if i != 5 && stat.bytes >= 500 * 1024 * 1024 {
+                        C_AMBER
+                    } else {
+                        C_TEXT2
+                    };
+                    let right_galley = p.layout_no_wrap(
+                        right_txt.clone(),
+                        FontId::proportional(11.5),
+                        right_col,
+                    );
+                    let right_w = right_galley.size().x;
+                    p.text(
+                        Pos2::new(row_r.max.x - 8.0, row_r.center().y),
+                        Align2::RIGHT_CENTER,
+                        right_txt,
+                        FontId::proportional(11.5),
+                        right_col,
+                    );
 
-            // Right-side size badge
-            let stat = self.cleanup_stats.get(i).cloned().unwrap_or_default();
-            let right_txt = if !self.cleanup_scanned && scanning {
-                "...".to_string()
-            } else if i == 5 {
-                t(lang, "CleanDismNote").to_string()
-            } else if i == 4 {
-                let gb = stat.bytes as f64 / (1024.0 * 1024.0 * 1024.0);
-                let prot = fill(t(lang, "CleanProtected"), &[Arg::from(stat.protected)]);
-                format!("{:.2} GB  ({})  |  {}", gb, stat.files, prot)
-            } else {
-                let gb = stat.bytes as f64 / (1024.0 * 1024.0 * 1024.0);
-                let mb = stat.bytes as f64 / (1024.0 * 1024.0);
-                if gb >= 0.1 {
-                    format!("{:.2} GB  ({})", gb, stat.files)
-                } else {
-                    format!("{:.1} MB  ({})", mb, stat.files)
+                    // Left label truncated cleanly before right badge
+                    let label_x = box_r.max.x + 10.0;
+                    let max_label_w = (row_r.max.x - 20.0 - right_w - label_x).max(80.0);
+                    let mut job = egui::text::LayoutJob::simple_singleline(
+                        t(lang, key).to_string(),
+                        FontId::proportional(12.0),
+                        C_TEXT,
+                    );
+                    job.wrap.max_width = max_label_w;
+                    job.wrap.max_rows = 1;
+                    job.wrap.overflow_character = Some('…');
+                    let label_galley = p.layout_job(job);
+                    p.galley(
+                        Pos2::new(label_x, row_r.center().y - label_galley.size().y * 0.5),
+                        label_galley,
+                        C_TEXT,
+                    );
+
+                    if resp.clicked() && !busy {
+                        self.cleanup_chk[i] = !checked;
+                        self.save_settings();
+                    }
+                    ui.add_space(2.0);
                 }
-            };
-            let right_col = if i != 5 && stat.bytes >= 500 * 1024 * 1024 { C_AMBER } else { C_TEXT2 };
-            p.text(
-                Pos2::new(row_r.max.x - 8.0, row_r.center().y),
-                Align2::RIGHT_CENTER,
-                right_txt,
-                FontId::proportional(11.5),
-                right_col,
-            );
-
-            if resp.clicked() && !busy {
-                self.cleanup_chk[i] = !checked;
-                self.save_settings();
-            }
-            cy += 31.0;
-        }
+            });
 
         // Progress bar
         let bar_y = card.max.y + 10.0;

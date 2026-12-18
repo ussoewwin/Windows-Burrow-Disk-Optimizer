@@ -5,8 +5,13 @@
 // 4. General / AI caches (~/.cache)
 // 5. Orphaned Windows Installer MSI/MSP files (0.1s direct Registry LocalPackage cross-check)
 // 6. Windows WinSxS component store cleanup via DISM
-
 // 7. User Temp files (%LOCALAPPDATA%\Temp, scoped_dir*, etc.)
+// 8. Old unused DriverStore drivers (safe pnputil /delete-driver without /force)
+// 9. Topaz Video preview & thumbnail caches (project.tvai preserved)
+// 10. Ollama updater leftovers (AppData\Local\Ollama\updates_v2 / updates)
+// 11. DriverUpdater download cache (AppData\Local\DriverUpdater\Downloads)
+// 12. AppData Dev/Build/Updater caches (npm-cache / puccinialin / ort.pyke.io / zwork-updater)
+// 13. Playwright browser binaries (AppData\Local\ms-playwright)
 
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -29,7 +34,19 @@ use windows_sys::Win32::System::Registry::{
     KEY_READ, KEY_WOW64_64KEY, REG_EXPAND_SZ, REG_SZ,
 };
 
-pub const CLEANUP_COUNT: usize = 7;
+#[link(name = "setupapi")]
+extern "system" {
+    fn SetupGetInfDriverStoreLocationW(
+        FileName: *const u16,
+        AlternatePlatformInfo: *const std::ffi::c_void,
+        LocaleName: *const u16,
+        ReturnBuffer: *mut u16,
+        ReturnBufferSize: u32,
+        RequiredSize: *mut u32,
+    ) -> i32;
+}
+
+pub const CLEANUP_COUNT: usize = 13;
 
 #[derive(Clone, Debug, Default)]
 pub struct CleanupItemStats {
@@ -297,6 +314,91 @@ fn appdata_local() -> PathBuf {
         .unwrap_or_else(|| user_home().join("AppData").join("Local"))
 }
 
+fn is_real_dir(path: &Path) -> bool {
+    if let Ok(md) = std::fs::symlink_metadata(path) {
+        md.is_dir() && (md.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) == 0
+    } else {
+        false
+    }
+}
+
+fn find_rust_target_dirs(home: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let roots = [
+        home.join("GitHub"),
+        home.join("source").join("repos"),
+        home.join("projects"),
+        home.join("dev"),
+    ];
+    for root in roots {
+        if !is_real_dir(&root) {
+            continue;
+        }
+        let Ok(rd) = std::fs::read_dir(&root) else {
+            continue;
+        };
+        for entry in rd.flatten() {
+            let l1 = entry.path();
+            if !is_real_dir(&l1) {
+                continue;
+            }
+            let name1 = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if matches!(name1.as_str(), ".git" | "node_modules" | "target") {
+                continue;
+            }
+            if l1.join("Cargo.toml").is_file() {
+                let tgt = l1.join("target");
+                if is_real_dir(&tgt) {
+                    out.push(tgt);
+                }
+                continue;
+            }
+            if let Ok(rd2) = std::fs::read_dir(&l1) {
+                for entry2 in rd2.flatten() {
+                    let l2 = entry2.path();
+                    if !is_real_dir(&l2) {
+                        continue;
+                    }
+                    let name2 = entry2.file_name().to_string_lossy().to_ascii_lowercase();
+                    if matches!(name2.as_str(), ".git" | "node_modules" | "target") {
+                        continue;
+                    }
+                    if l2.join("Cargo.toml").is_file() {
+                        let tgt = l2.join("target");
+                        if is_real_dir(&tgt) {
+                            out.push(tgt);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn find_topaz_video_cache_dirs(home: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let projects_root = home.join("Documents").join("Topaz Video Projects");
+    if !is_real_dir(&projects_root) {
+        return out;
+    }
+    if let Ok(rd) = std::fs::read_dir(&projects_root) {
+        for entry in rd.flatten() {
+            let proj = entry.path();
+            if !is_real_dir(&proj) {
+                continue;
+            }
+            for sub in ["previews", "thumbnails"] {
+                let cache_dir = proj.join(sub);
+                if is_real_dir(&cache_dir) {
+                    out.push(cache_dir);
+                }
+            }
+        }
+    }
+    out
+}
+
 fn dir_targets_for(idx: usize) -> Vec<PathBuf> {
     let home = user_home();
     match idx {
@@ -304,16 +406,33 @@ fn dir_targets_for(idx: usize) -> Vec<PathBuf> {
             .join("GlarySoft")
             .join("Glary Utilities")
             .join("Log")],
-        1 => vec![
-            home.join(".cargo").join("git"),
-            home.join(".cargo").join("registry"),
-        ],
+        1 => {
+            let mut v = vec![
+                home.join(".cargo").join("git"),
+                home.join(".cargo").join("registry"),
+            ];
+            v.extend(find_rust_target_dirs(&home));
+            v
+        }
         2 => vec![
             appdata_local().join("pip").join("cache"),
             appdata_local().join("uv"),
         ],
         3 => vec![home.join(".cache")],
         6 => vec![appdata_local().join("Temp")],
+        8 => find_topaz_video_cache_dirs(&home),
+        9 => vec![
+            appdata_local().join("Ollama").join("updates_v2"),
+            appdata_local().join("Ollama").join("updates"),
+        ],
+        10 => vec![appdata_local().join("DriverUpdater").join("Downloads")],
+        11 => vec![
+            appdata_local().join("npm-cache"),
+            appdata_local().join("puccinialin"),
+            appdata_local().join("ort.pyke.io"),
+            appdata_local().join("zwork-updater"),
+        ],
+        12 => vec![appdata_local().join("ms-playwright")],
         _ => Vec::new(),
     }
 }
@@ -390,12 +509,164 @@ fn scan_orphaned_installers() -> (CleanupItemStats, Vec<(PathBuf, u64)>) {
     (stats, orphans)
 }
 
-/// Scan all 6 cleanup categories on a background thread.
+fn get_active_driver_infs() -> HashSet<String> {
+    let mut active = HashSet::new();
+    let cls_root = r"SYSTEM\CurrentControlSet\Control\Class";
+    let wroot = wide(cls_root);
+    let access = KEY_READ | KEY_WOW64_64KEY;
+    let mut hroot: HKEY = std::ptr::null_mut();
+    if unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, wroot.as_ptr(), 0, access, &mut hroot) }
+        != ERROR_SUCCESS
+    {
+        return active;
+    }
+
+    let mut gi: u32 = 0;
+    loop {
+        let mut gbuf = [0u16; 256];
+        let mut glen = gbuf.len() as u32;
+        if unsafe {
+            RegEnumKeyExW(
+                hroot,
+                gi,
+                gbuf.as_mut_ptr(),
+                &mut glen,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        } != ERROR_SUCCESS
+        {
+            break;
+        }
+        gi += 1;
+        let guid = OsString::from_wide(&gbuf[..glen as usize])
+            .to_string_lossy()
+            .to_string();
+        let guid_path = format!(r"{}\{}", cls_root, guid);
+        let wguid = wide(&guid_path);
+        let mut hguid: HKEY = std::ptr::null_mut();
+        if unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, wguid.as_ptr(), 0, access, &mut hguid) }
+            != ERROR_SUCCESS
+        {
+            continue;
+        }
+
+        let mut ii: u32 = 0;
+        loop {
+            let mut ibuf = [0u16; 256];
+            let mut ilen = ibuf.len() as u32;
+            if unsafe {
+                RegEnumKeyExW(
+                    hguid,
+                    ii,
+                    ibuf.as_mut_ptr(),
+                    &mut ilen,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                )
+            } != ERROR_SUCCESS
+            {
+                break;
+            }
+            ii += 1;
+            let inst = OsString::from_wide(&ibuf[..ilen as usize])
+                .to_string_lossy()
+                .to_string();
+            let inst_path = format!(r"{}\{}", guid_path, inst);
+            let winst = wide(&inst_path);
+            let mut hinst: HKEY = std::ptr::null_mut();
+            if unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, winst.as_ptr(), 0, access, &mut hinst) }
+                == ERROR_SUCCESS
+            {
+                if let Some(val) = reg_query_string(hinst, "InfPath") {
+                    let low = val.trim().to_ascii_lowercase();
+                    if low.starts_with("oem") && low.ends_with(".inf") {
+                        active.insert(low);
+                    }
+                }
+                unsafe {
+                    RegCloseKey(hinst);
+                }
+            }
+        }
+        unsafe {
+            RegCloseKey(hguid);
+        }
+    }
+
+    unsafe {
+        RegCloseKey(hroot);
+    }
+    active
+}
+
+fn get_driver_store_dir(oem_inf: &str) -> Option<PathBuf> {
+    let wpath = wide(&format!(r"C:\Windows\INF\{}", oem_inf));
+    let mut buf = [0u16; 520];
+    let mut req: u32 = 0;
+    let ok = unsafe {
+        SetupGetInfDriverStoreLocationW(
+            wpath.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            buf.as_mut_ptr(),
+            buf.len() as u32,
+            &mut req,
+        )
+    };
+    if ok == 0 {
+        return None;
+    }
+    let full = from_wide_slice(&buf);
+    Path::new(&full).parent().map(Path::to_path_buf)
+}
+
+fn scan_unused_driver_store() -> (CleanupItemStats, Vec<(String, PathBuf, u64)>) {
+    let active = get_active_driver_infs();
+    let mut unused = Vec::new();
+    let mut total_bytes = 0u64;
+    if let Ok(rd) = std::fs::read_dir(r"C:\Windows\INF") {
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if !(name.starts_with("oem") && name.ends_with(".inf")) {
+                continue;
+            }
+            if active.contains(&name) {
+                continue;
+            }
+            if let Ok(ft) = entry.file_type() {
+                if !ft.is_file() {
+                    continue;
+                }
+            }
+            if let Some(store_dir) = get_driver_store_dir(&name) {
+                let (_, bytes) = measure_dir(&store_dir);
+                total_bytes = total_bytes.saturating_add(bytes);
+                unused.push((name, store_dir, bytes));
+            }
+        }
+    }
+    unused.sort_by(|a, b| b.2.cmp(&a.2));
+    (
+        CleanupItemStats {
+            files: unused.len(),
+            bytes: total_bytes,
+            protected: active.len(),
+        },
+        unused,
+    )
+}
+
+/// Scan all cleanup categories on a background thread.
 pub fn scan_async() -> Receiver<Vec<CleanupItemStats>> {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
         let mut out = vec![CleanupItemStats::default(); CLEANUP_COUNT];
-        for idx in [0usize, 1, 2, 3, 6] {
+        for idx in [0usize, 1, 2, 3, 6, 8, 9, 10, 11, 12] {
             let mut f_sum = 0usize;
             let mut b_sum = 0u64;
             for p in dir_targets_for(idx) {
@@ -422,6 +693,9 @@ pub fn scan_async() -> Receiver<Vec<CleanupItemStats>> {
             bytes: 0,
             protected: 0,
         };
+
+        let (drv_stats, _) = scan_unused_driver_store();
+        out[7] = drv_stats;
 
         let _ = tx.send(out);
     });
@@ -537,15 +811,21 @@ pub fn run_cleanup_async(
 
         let labels = [
             "Glary Utilities Logs",
-            "Rust Cargo Cache (git / registry)",
+            "Rust Cargo & target Build Cache",
             "Python Package Cache (pip / uv)",
             "General / AI Cache (~/.cache)",
             "Orphaned Windows Installers (MSI/MSP)",
             "Windows WinSxS Component Store (DISM)",
             "User Temp Files (Temp / scoped_dir*)",
+            "Old Unused Drivers (DriverStore)",
+            "Topaz Video Preview & Thumbnail Cache",
+            "Ollama Updater Cache",
+            "DriverUpdater Download Cache",
+            "AppData Dev/Build/Updater Cache (npm / puccinialin / ort / zwork)",
+            "Playwright Browser Binaries (ms-playwright)",
         ];
 
-        for idx in [0usize, 1, 2, 3, 6] {
+        for idx in [0usize, 1, 2, 3, 6, 8, 9, 10, 11, 12] {
             if !enabled[idx] || cancel.load(Ordering::Relaxed) {
                 continue;
             }
@@ -636,6 +916,73 @@ pub fn run_cleanup_async(
             )));
             let _ = tx.send(CleanupEvent::ItemDone {
                 idx: 4,
+                deleted_files: del_f,
+                freed_bytes: del_b,
+            });
+            let _ = tx.send(CleanupEvent::Progress(step_done / active_total));
+        }
+
+        // 7: Old Unused DriverStore drivers via safe pnputil (NEVER pass /force)
+        if enabled[7] && !cancel.load(Ordering::Relaxed) {
+            let base_prog = step_done / active_total;
+            let _ = tx.send(CleanupEvent::Log(format!("Checking {}...", labels[7])));
+            let (stats, unused) = scan_unused_driver_store();
+            let _ = tx.send(CleanupEvent::Log(format!(
+                "  -> Protected active drivers: {} | Unused candidates: {}",
+                stats.protected,
+                unused.len()
+            )));
+            let total_cand = unused.len().max(1) as f32;
+            let mut del_f = 0usize;
+            let mut del_b = 0u64;
+            let mut skipped = 0usize;
+            for (i, (oem_name, store_dir, sz)) in unused.into_iter().enumerate() {
+                if cancel.load(Ordering::Relaxed) {
+                    break;
+                }
+                let pkg_name = store_dir
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("");
+                let res = Command::new(r"C:\Windows\System32\pnputil.exe")
+                    .args(["/delete-driver", &oem_name])
+                    .creation_flags(0x08000000) // CREATE_NO_WINDOW
+                    .output();
+                match res {
+                    Ok(out) if out.status.success() => {
+                        del_f += 1;
+                        del_b = del_b.saturating_add(sz);
+                        let _ = tx.send(CleanupEvent::Log(format!(
+                            "  [{:03}] Removed {} ({:.1} MB) [{}]",
+                            del_f,
+                            oem_name,
+                            sz as f64 / (1024.0 * 1024.0),
+                            pkg_name
+                        )));
+                    }
+                    _ => {
+                        skipped += 1;
+                        let _ = tx.send(CleanupEvent::Log(format!(
+                            "  [Skip] {} (in use or protected by Windows)",
+                            oem_name
+                        )));
+                    }
+                }
+                let _ = tx.send(CleanupEvent::Progress(
+                    base_prog + step_span * ((i + 1) as f32 / total_cand),
+                ));
+            }
+            grand_files += del_f;
+            grand_bytes = grand_bytes.saturating_add(del_b);
+            step_done += 1.0;
+            let _ = tx.send(CleanupEvent::Log(format!(
+                "  -> Old Unused Drivers: {} removed ({:.2} GB freed, {} skipped)",
+                del_f,
+                del_b as f64 / (1024.0 * 1024.0 * 1024.0),
+                skipped
+            )));
+            let _ = tx.send(CleanupEvent::ItemDone {
+                idx: 7,
                 deleted_files: del_f,
                 freed_bytes: del_b,
             });
