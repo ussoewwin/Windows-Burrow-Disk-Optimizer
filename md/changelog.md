@@ -1,5 +1,13 @@
 # Changelog
 
+## Version 1.0.8
+
+- **Six New Cleanup Targets (13 in Total)**: Expanded the **System Cleanup** tab from 7 to 13 targets with a scrollable list: Topaz Video preview & thumbnail caches (`project.tvai` preserved), Ollama updater leftovers (`updates_v2` / `updates`), DriverUpdater download cache (`DriverUpdater\Downloads`), AppData dev / build / updater caches (`npm-cache`, `puccinialin`, `ort.pyke.io`, `zwork-updater`), Playwright browser binaries (`ms-playwright`), and old unused DriverStore driver packages (active `Control\Class` drivers protected; removed with `pnputil /delete-driver`, never `/force`).
+- **Rust `target\` Build Cache Discovery**: The Rust Cargo target now also removes `target\` build directories found under `~/GitHub`, `~/source/repos`, `~/projects`, and `~/dev` (`.cargo\bin` remains protected).
+- **Delete Blocked User Temp Files at Next Boot**: User Temp files that cannot be deleted now (blocked by a security filter) are registered in `PendingFileRenameOperations` and deleted by the Session Manager during the next normal boot. A new **Delete user temp files at next reboot** button (label localized in all six languages) runs the User Temp cleanup, registers the remaining entries, and restarts Windows automatically.
+- **UI, Settings & Localization**: Added the six cleanup checkboxes (`Cleanup_DriverStore`, `Cleanup_Topaz`, `Cleanup_OllamaUpd`, `Cleanup_DrvUpdDl`, `Cleanup_DevLocal`, `Cleanup_Playwright`) to `settings.txt`, protected-count display on the DriverStore and Installer rows, truncated row labels, and new strings in all six languages. Updated `README.md` and `png/06_systemcleanup.png`.
+- See [Release Notes v1.0.8](https://github.com/ussoewwin/Windows-Disk-Optimizer/releases/tag/v1.0.8) for details.
+
 ## Version 1.0.7
 
 - **User Temp Cleanup Target (`%LOCALAPPDATA%\Temp`)**: Added a seventh target to the **System Cleanup** tab covering `%LOCALAPPDATA%\Temp` (including sandboxed browser `scoped_dir*` profile folders and leftover temporary directories/files). Running with administrator elevation allows direct removal of protected `scoped_dir*` directories while safely skipping NTFS reparse points and files locked by active processes.
