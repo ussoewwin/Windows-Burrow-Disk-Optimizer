@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="logo.png" alt="DiskOptimizer" width="220" height="220" />
+  <img src="logo.png" alt="Windows Burrow Disk Optimizer" width="220" height="220" />
 </p>
 
-<h1 align="center">DiskOptimizer</h1>
+<h1 align="center">Windows Burrow Disk Optimizer</h1>
 
 <p align="center">
   <strong>A lightweight, ad-free, open-source Windows storage optimization, SSD TRIM, boot-time defragmentation, system cleanup, disk benchmark, and S.M.A.R.T. health monitoring utility written in Rust.</strong>
@@ -270,8 +270,8 @@ Smart_WarnTemp=55
 ## Build
 
 ```powershell
-git clone https://github.com/ussoewwin/Windows-Disk-Optimizer.git
-cd Windows-Disk-Optimizer
+git clone https://github.com/ussoewwin/Windows-Burrow-Disk-Optimizer.git
+cd Windows-Burrow-Disk-Optimizer
 cargo build --release
 ```
 
