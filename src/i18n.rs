@@ -134,7 +134,7 @@ fn table_for(lang: Lang) -> &'static [(&'static str, &'static str)] {
 }
 
 const JA: &[(&str, &str)] = &[
-    ("AppTitle", "DiskOptimizer"),
+    ("AppTitle", "BurrowDiskOptimizer"),
     ("TabDisk", "ディスク デフラグ"),
     ("TabBoot", "ブートタイム デフラグ"),
     ("Ready", "準備完了"),
@@ -316,7 +316,7 @@ const JA: &[(&str, &str)] = &[
 ];
 
 const EN: &[(&str, &str)] = &[
-    ("AppTitle", "DiskOptimizer"),
+    ("AppTitle", "BurrowDiskOptimizer"),
     ("TabDisk", "Disk Defrag"),
     ("TabBoot", "Boot Time Defrag"),
     ("Ready", "Ready"),
@@ -498,7 +498,7 @@ const EN: &[(&str, &str)] = &[
 ];
 
 const CS: &[(&str, &str)] = &[
-    ("AppTitle", "DiskOptimizer"),
+    ("AppTitle", "BurrowDiskOptimizer"),
     ("TabDisk", "磁盘碎片整理"),
     ("TabBoot", "开机碎片整理"),
     ("Ready", "就绪"),
@@ -680,7 +680,7 @@ const CS: &[(&str, &str)] = &[
 ];
 
 const CT: &[(&str, &str)] = &[
-    ("AppTitle", "DiskOptimizer"),
+    ("AppTitle", "BurrowDiskOptimizer"),
     ("TabDisk", "磁碟重組"),
     ("TabBoot", "開機磁碟重組"),
     ("Ready", "就緒"),
@@ -862,7 +862,7 @@ const CT: &[(&str, &str)] = &[
 ];
 
 const FR: &[(&str, &str)] = &[
-    ("AppTitle", "DiskOptimizer"),
+    ("AppTitle", "BurrowDiskOptimizer"),
     ("TabDisk", "Défragmentation"),
     ("TabBoot", "Défrag au Démarrage"),
     ("Ready", "Prêt"),
@@ -1044,7 +1044,7 @@ const FR: &[(&str, &str)] = &[
 ];
 
 const ES: &[(&str, &str)] = &[
-    ("AppTitle", "DiskOptimizer"),
+    ("AppTitle", "BurrowDiskOptimizer"),
     ("TabDisk", "Desfragmentar"),
     ("TabBoot", "Desfragmentar al Iniciar"),
     ("Ready", "Listo"),

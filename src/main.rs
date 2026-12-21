@@ -1,4 +1,4 @@
-// DiskOptimizer - Open-source Windows storage optimization, SSD TRIM, boot-time & system cleanup utility.
+// BurrowDiskOptimizer - Open-source Windows storage optimization, SSD TRIM, boot-time & system cleanup utility.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -1290,7 +1290,7 @@ impl App {
             Pos2::new(rect.min.x + 44.0, rect.min.y),
             Pos2::new(rect.max.x - 3.0 * 46.0 - 4.0, rect.max.y),
         );
-        let drag_resp = ui.interact(drag_rect, ui.make_persistent_id("diskoptimizer-titlebar"), Sense::click_and_drag());
+        let drag_resp = ui.interact(drag_rect, ui.make_persistent_id("burrowdiskoptimizer-titlebar"), Sense::click_and_drag());
         if drag_resp.drag_started() || drag_resp.dragged() {
             ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
         }
@@ -4100,7 +4100,7 @@ impl App {
         let mut chk_tray = self.settings_mintray;
         let lang_open = self.lang_menu_open;
 
-        egui::Window::new("diskoptimizer-settings-window")
+        egui::Window::new("burrowdiskoptimizer-settings-window")
             .title_bar(false)
             .resizable(false)
             .collapsible(false)
@@ -4325,7 +4325,7 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.bench_cancel.store(true, Ordering::Relaxed);
         if let Some(root) = self.bench_root.take() {
-            let _ = std::fs::remove_file(root.join("DiskOptimizerBench.tmp"));
+            let _ = std::fs::remove_file(root.join("BurrowDiskOptimizerBench.tmp"));
         }
     }
 }
@@ -4477,7 +4477,7 @@ fn apply_windows_autostart(enable: bool) {
     };
     let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() };
     let subkey = wide(r"Software\Microsoft\Windows\CurrentVersion\Run");
-    let val_name = wide("DiskOptimizer");
+    let val_name = wide("BurrowDiskOptimizer");
     let mut hkey: HKEY = std::ptr::null_mut();
     let st = unsafe {
         RegCreateKeyExW(
@@ -4581,7 +4581,7 @@ fn run_optimize(letter: &str, action_key: &str) -> Receiver<Result<(), String>> 
 
 fn main() -> eframe::Result<()> {
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("DiskOptimizer")
+        .with_title("BurrowDiskOptimizer")
         .with_inner_size([980.0, 670.0])
         .with_min_inner_size([900.0, 600.0])
         .with_decorations(false)
@@ -4594,7 +4594,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "DiskOptimizer",
+        "BurrowDiskOptimizer",
         options,
         Box::new(|cc| Ok(Box::new(App::new(cc)))),
     )

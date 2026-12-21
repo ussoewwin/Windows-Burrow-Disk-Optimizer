@@ -33,7 +33,7 @@
   11. Old unused DriverStore driver packages — active class drivers are protected via `Control\Class` registry lookup and removed safely with `pnputil /delete-driver` (never `/force`)
   12. Orphaned Windows Installer packages — active packages are protected by a direct registry `LocalPackage` cross-check
   13. Windows WinSxS component store via `dism.exe /Online /Cleanup-Image /StartComponentCleanup /ResetBase`
-- **Native Disk Benchmark**: Built-in sequential and random transfer-speed benchmark implemented directly on Win32 unbuffered asynchronous I/O (`FILE_FLAG_NO_BUFFERING`, `FILE_FLAG_OVERLAPPED`, and I/O Completion Ports) with no external benchmark binary. Supports four standard workloads (`SEQ1M Q8T1`, `SEQ1M Q1T1`, `RND4K Q32T1`, `RND4K Q1T1`), selectable pass counts (`1 / 3 / 5`) and test file sizes (`256 MiB / 512 MiB / 1 GiB / 2 GiB`), read-first execution with inter-phase cooldown, steady-state 5-second measurement after warm-up, peak MB/s reporting, and automatic cleanup of the temporary `DiskOptimizerBench.tmp` test file.
+- **Native Disk Benchmark**: Built-in sequential and random transfer-speed benchmark implemented directly on Win32 unbuffered asynchronous I/O (`FILE_FLAG_NO_BUFFERING`, `FILE_FLAG_OVERLAPPED`, and I/O Completion Ports) with no external benchmark binary. Supports four standard workloads (`SEQ1M Q8T1`, `SEQ1M Q1T1`, `RND4K Q32T1`, `RND4K Q1T1`), selectable pass counts (`1 / 3 / 5`) and test file sizes (`256 MiB / 512 MiB / 1 GiB / 2 GiB`), read-first execution with inter-phase cooldown, steady-state 5-second measurement after warm-up, peak MB/s reporting, and automatic cleanup of the temporary `BurrowDiskOptimizerBench.tmp` test file.
 - **Native Disk Health (S.M.A.R.T.)**: Pure Rust Win32 storage health monitor supporting PCIe NVMe (`IOCTL_STORAGE_QUERY_PROPERTY` Identify + Health Log Page `0x02` and SetupAPI/CfgMgr32 PCIe link speed & width), SATA/ATA (`IOCTL_ATA_PASS_THROUGH` / `SMART_RCV_DRIVE_DATA`) with vendor-specific SSD life & host read/write decoding (Samsung, Crucial/Micron, WD/SanDisk, Intel/Solidigm, Kingston, Kioxia/Toshiba, and generic Phison/SMI controllers), standard USB SAT (`IOCTL_SCSI_PASS_THROUGH_DIRECT`), and major USB-NVMe bridges (**Realtek RTL9210**, **ASMedia ASM236x**, **JMicron JMS583**). Includes localized S.M.A.R.T. attribute tables across all 6 languages with HEX/DEC toggle, configurable auto-refresh (`OFF / 1m / 5m / 10m`) with native Win32 tray alert balloons for high temperature or degraded health, persistent temperature/health history graphs (`smart_history.csv`), SATA AAM/APM control (`SET FEATURES 0xEF`), and one-click clipboard report export.
 - **Six-language interface**: English, Japanese (`日本語`), Simplified Chinese (`简体中文`), Traditional Chinese (`繁體中文`), French (`Français`), Spanish (`Español`), switchable at runtime from Settings.
 - **Persistent configuration**: Drive selection, per-drive action, boot-time toggles, cleanup toggles, benchmark settings, S.M.A.R.T. preferences, and language are stored in `settings.txt` next to the executable.
@@ -162,7 +162,7 @@ The **System Cleanup** tab scans reclaimable space on entry and offers thirteen 
 
 - Only the **User Temp** target (`%LOCALAPPDATA%\Temp`) is processed; the other targets and their checkboxes are not touched.
 - Files that cannot be removed, and directories that remain non-empty, are appended to `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\PendingFileRenameOperations` (`REG_MULTI_SZ`: `*1\??\<path>` followed by an empty destination; files first, directories deepest-first).
-- When the cleanup finishes with at least one scheduled entry, DiskOptimizer runs `shutdown.exe /r /t 0 /f` so Windows restarts automatically; the Session Manager deletes the scheduled entries during that boot.
+- When the cleanup finishes with at least one scheduled entry, BurrowDiskOptimizer runs `shutdown.exe /r /t 0 /f` so Windows restarts automatically; the Session Manager deletes the scheduled entries during that boot.
 - The scheduled count is shown beside the button (`Scheduled for deletion at next normal boot: N items (X GB)`) and in the execution log.
 - **Scan** and **Run Cleanup** never schedule a restart.
 
@@ -172,7 +172,7 @@ The **Benchmark** tab measures sequential and random Read / Write throughput on 
 
 - **Target Drive** — Choose any detected local fixed drive (`C:`, `D:`, etc.).
 - **Passes** — Select `1`, `3`, or `5` measurement passes per workload. The peak (maximum) throughput across passes is displayed in decimal `MB/s` (`10⁶ bytes/s`).
-- **Test Size** — Select `256 MiB`, `512 MiB`, `1 GiB`, or `2 GiB`. A temporary file (`DiskOptimizerBench.tmp`) is pre-allocated on the target drive and removed automatically when the run finishes or is stopped.
+- **Test Size** — Select `256 MiB`, `512 MiB`, `1 GiB`, or `2 GiB`. A temporary file (`BurrowDiskOptimizerBench.tmp`) is pre-allocated on the target drive and removed automatically when the run finishes or is stopped.
 - **Run All / Single Workload** — Click **Run All** to execute all four workloads, or click any workload row to run that test individually. During a run, the button switches to **Stop** so the benchmark can be aborted at any time.
 
 | Workload | Block Size | Access Pattern | Queue Depth / Threads | What it measures |
@@ -192,7 +192,7 @@ The **Disk Health (S.M.A.R.T.)** tab scans attached physical drives asynchronous
 - **Health & Temperature Summary** — Displays the model name, capacity, `NVMe` / `SSD` / `HDD` badge, color-coded **Health Status** (`Good`, `Caution`, `Bad`) and **Temperature** tiles, plus firmware, serial number, interface, transfer mode (including negotiated and maximum PCIe link speed/width such as `PCIe 4.0 x4 | PCIe 4.0 x4`), standard, rotation rate, power-on count, power-on hours, and total host reads/writes.
 - **S.M.A.R.T. Attribute Table** — Shows all NVMe health log attributes (`01`–`1D`, including thermal sensors and warning/critical temperature timers) or ATA S.M.A.R.T. attributes (`Current`, `Worst`, `Threshold`, `Raw Values`) with localized attribute names across all 6 languages.
 - **SATA SSD Vendor Decoding** — Automatically identifies major SATA SSD vendors (Samsung, Crucial/Micron, WD/SanDisk, Intel/Solidigm, Kingston, Kioxia/Toshiba, and generic Phison/SMI controllers) to calculate accurate remaining life percentage and total host reads/writes in GB.
-- **Auto-Refresh & Tray Alerts** — Cycle the **Auto** button (`OFF`, `1m`, `5m`, `10m`) to monitor drives in the background. When any drive reaches the warning temperature threshold (default `55 °C`) or enters `Caution` / `Bad` health, DiskOptimizer dispatches a native Windows notification-area alert balloon.
+- **Auto-Refresh & Tray Alerts** — Cycle the **Auto** button (`OFF`, `1m`, `5m`, `10m`) to monitor drives in the background. When any drive reaches the warning temperature threshold (default `55 °C`) or enters `Caution` / `Bad` health, BurrowDiskOptimizer dispatches a native Windows notification-area alert balloon.
 - **History Graphs (`smart_history.csv`)** — Every scan and auto-refresh appends a timestamped temperature and health sample (up to 500 points per drive) to `smart_history.csv` next to the executable. Switch between **Attributes** and **Graph** at any time to plot temperature and health trends.
 - **SATA AAM / APM Control** — When a selected SATA drive advertises Advanced Power Management (APM) or Automatic Acoustic Management (AAM) support, an **AAM/APM** button appears in the toolbar to adjust or disable power/acoustic levels via ATA `SET FEATURES (0xEF)`.
 - **Controls** — Toggle raw values between **DEC** and **HEX**, click **Copy** to copy a formatted plain-text S.M.A.R.T. report to the clipboard, or click **Refresh** to re-scan drives.
@@ -275,7 +275,7 @@ cd Windows-Burrow-Disk-Optimizer
 cargo build --release
 ```
 
-The standalone executable is generated at `target\release\DiskOptimizer.exe`, or run `build.bat` to copy it to the repository root.
+The standalone executable is generated at `target\release\BurrowDiskOptimizer.exe`, or run `build.bat` to copy it to the repository root.
 
 ---
 

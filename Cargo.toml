@@ -1,12 +1,12 @@
 [package]
-name = "diskoptimizer"
+name = "burrowdiskoptimizer"
 version = "1.0.1"
 edition = "2021"
 description = "Open-source Windows storage optimization, SSD TRIM, and boot-time defragmentation utility"
 license = "MIT"
 
 [[bin]]
-name = "DiskOptimizer"
+name = "BurrowDiskOptimizer"
 path = "src/main.rs"
 
 [dependencies]

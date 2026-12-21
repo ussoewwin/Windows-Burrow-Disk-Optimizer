@@ -50,7 +50,7 @@ impl TrayController {
 
         std::thread::spawn(move || unsafe {
             let hinst = GetModuleHandleW(std::ptr::null());
-            let class_name = wide("DiskOptimizerTrayClass");
+            let class_name = wide("BurrowDiskOptimizerTrayClass");
 
             let wc = WNDCLASSW {
                 style: 0,
@@ -98,7 +98,7 @@ impl TrayController {
             nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
             nid.uCallbackMessage = WM_TRAY_CALLBACK;
             nid.hIcon = hicon;
-            let tip = wide("DiskOptimizer");
+            let tip = wide("BurrowDiskOptimizer");
             for (dst, &src) in nid.szTip.iter_mut().zip(tip.iter()) {
                 *dst = src;
             }
@@ -156,7 +156,7 @@ unsafe extern "system" fn tray_wnd_proc(
             if ev == WM_RBUTTONUP {
                 let menu = CreatePopupMenu();
                 if !menu.is_null() {
-                    let show_txt = wide("DiskOptimizer");
+                    let show_txt = wide("BurrowDiskOptimizer");
                     let exit_txt = wide("Exit");
                     AppendMenuW(menu, MF_STRING, ID_TRAY_SHOW, show_txt.as_ptr());
                     AppendMenuW(menu, MF_STRING, ID_TRAY_EXIT, exit_txt.as_ptr());
@@ -213,9 +213,9 @@ fn send_cmd(cmd: TrayCommand) {
     }
 }
 
-/// Immediately bring the hidden DiskOptimizer viewport back so eframe resumes repainting.
+/// Immediately bring the hidden BurrowDiskOptimizer viewport back so eframe resumes repainting.
 fn wake_main_window() {
-    let title = wide("DiskOptimizer");
+    let title = wide("BurrowDiskOptimizer");
     unsafe {
         let main_hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
         if !main_hwnd.is_null() {
@@ -236,7 +236,7 @@ pub fn show_alert_balloon(title: &str, body: &str, is_error: bool) {
     let body_owned = body.to_string();
     std::thread::spawn(move || unsafe {
         let hinst = GetModuleHandleW(std::ptr::null());
-        let class_name = wide("DiskOptimizerAlertClass");
+        let class_name = wide("BurrowDiskOptimizerAlertClass");
         let wc = WNDCLASSW {
             style: 0,
             lpfnWndProc: Some(DefWindowProcW),
@@ -282,7 +282,7 @@ pub fn show_alert_balloon(title: &str, body: &str, is_error: bool) {
         nid.hIcon = hicon;
         nid.dwInfoFlags = if is_error { NIIF_ERROR } else { NIIF_WARNING };
 
-        let tip = wide("DiskOptimizer");
+        let tip = wide("BurrowDiskOptimizer");
         for (dst, &src) in nid.szTip.iter_mut().zip(tip.iter()) {
             *dst = src;
         }

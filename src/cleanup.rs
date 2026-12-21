@@ -718,7 +718,7 @@ const PENDING_DELETE_PREFIX: &str = "*1\\??\\";
 /// Writing the registry value directly skips that check; the Session Manager (`smss.exe`)
 /// performs the delete during the next normal boot. Each entry is a source string followed by
 /// an empty destination string, the same layout `MoveFileExW` writes (measured on this build).
-/// Returns true when the value was written (requires an elevated process; DiskOptimizer runs elevated).
+/// Returns true when the value was written (requires an elevated process; BurrowDiskOptimizer runs elevated).
 fn append_pending_delete_entries(paths: &[PathBuf]) -> bool {
     if paths.is_empty() {
         return false;

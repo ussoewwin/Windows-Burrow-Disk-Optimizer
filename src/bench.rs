@@ -39,7 +39,7 @@ const TEST_QUEUE: [usize; TEST_COUNT] = [8, 1, 32, 1];
 const TEST_BLOCK: [usize; TEST_COUNT] = [BLOCK_1M, BLOCK_1M, BLOCK_4K, BLOCK_4K];
 const TEST_SEQUENTIAL: [bool; TEST_COUNT] = [true, true, false, false];
 
-const BENCH_FILE: &str = "DiskOptimizerBench.tmp";
+const BENCH_FILE: &str = "BurrowDiskOptimizerBench.tmp";
 const BLOCK_4K: usize = 4096;
 const BLOCK_1M: usize = 1024 * 1024;
 const PREP_BLOCK: usize = 4 * 1024 * 1024;
