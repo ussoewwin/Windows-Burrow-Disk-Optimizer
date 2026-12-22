@@ -19,7 +19,7 @@
   - **Stage 2 — Extent mapping**: Cluster LCN layout, free-space boundaries, and fragmented extents.
   - **Stage 3 — Native Windows optimization**: `Optimize-Volume -ReTrim -SlabConsolidate` for SSDs and `-Defrag` for HDDs, with a real-time 62 × 15 cluster block map and a per-file detail table.
 - **Boot-time optimization options**: Pagefile / hibernation, MFT, system files, registry hives, and specified files, with a history view and a status-aware mascot emblem.
-- **Native System Cleanup**: Thirteen built-in targets with asynchronous scanning, per-item checkboxes, a live execution log, and automatic drive-capacity refresh after cleanup. A **Delete user temp files at next reboot** button schedules User Temp files that cannot be deleted now (for example, files blocked by a security filter) for removal at the next normal boot and restarts Windows automatically. No external scripts are used:
+- **Native System Cleanup**: Thirteen built-in targets with asynchronous scanning, per-item checkboxes, a live execution log, and automatic drive-capacity refresh after cleanup. A **Delete user temp files at next reboot** button schedules User Temp files that cannot be deleted now (for example, files blocked by a security filter) for removal at the next normal boot and restarts Windows automatically. A **Delete at reboot** action below the target list queues any chosen folder or file directly in `PendingFileRenameOperations` and restarts Windows the same way, without deleting anything immediately. No external scripts are used:
   1. Glary Utilities bloated logs
   2. Rust Cargo & `target` build caches (`.cargo\git` / `.cargo\registry` plus discovered `target\` directories under local Rust projects; `.cargo\bin` preserved)
   3. Python package caches (`pip\cache` / `uv`)
@@ -56,7 +56,7 @@ A master toggle, five target checkboxes, and the history table of files handled 
 
 ### System Cleanup
 
-The reclaimable size and file count for the selected categories are shown at the top. **Scan** refreshes the estimate; **Run Cleanup** deletes the selected targets and streams progress and results into the execution log. The installer and DriverStore rows show how many active packages are protected. **Delete user temp files at next reboot** runs the User Temp target only, registers files that cannot be deleted now in `PendingFileRenameOperations`, and restarts Windows so the Session Manager removes them during the next boot.
+The reclaimable size and file count for the selected categories are shown at the top. **Scan** refreshes the estimate; **Run Cleanup** deletes the selected targets and streams progress and results into the execution log. The installer and DriverStore rows show how many active packages are protected. **Delete user temp files at next reboot** runs the User Temp target only, registers files that cannot be deleted now in `PendingFileRenameOperations`, and restarts Windows so the Session Manager removes them during the next boot. The path field below the target list accepts an arbitrary folder or file: **Select folder** / **Select file** open native pickers, and **Delete at reboot** queues the chosen path for removal during the next boot.
 
 <img src="png/06_systemcleanup.png" width="500" alt="System Cleanup tab" />
 
@@ -165,6 +165,13 @@ The **System Cleanup** tab scans reclaimable space on entry and offers thirteen 
 - When the cleanup finishes with at least one scheduled entry, BurrowDiskOptimizer runs `shutdown.exe /r /t 0 /f` so Windows restarts automatically; the Session Manager deletes the scheduled entries during that boot.
 - The scheduled count is shown beside the button (`Scheduled for deletion at next normal boot: N items (X GB)`) and in the execution log.
 - **Scan** and **Run Cleanup** never schedule a restart.
+
+**Delete arbitrary folder or file at next reboot** — Enter or paste a path into the field below the target list, or choose it with **Select folder** / **Select file**, then click **Delete at reboot** (or press Enter in the field).
+
+- The selected file or folder is queued directly in `PendingFileRenameOperations` (`REG_MULTI_SZ`: `*1\??\<path>` followed by an empty destination). A selected folder is enumerated first: its files, then its subdirectories deepest-first, then the selected folder itself.
+- Nothing is deleted immediately. A path that cannot be read is reported in the execution log, and no restart is triggered.
+- When registration succeeds, BurrowDiskOptimizer runs `shutdown.exe /r /t 0 /f` so Windows restarts immediately; the Session Manager deletes the queued entries during the next boot.
+- The User Temp target, its checkbox, and the **Delete user temp files at next reboot** button are unchanged.
 
 ### 5. Disk Benchmark
 
