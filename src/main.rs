@@ -174,6 +174,7 @@ pub struct App {
     cleanup_summary_msg: String,
     cleanup_reboot_msg: String,
     reboot_after_cleanup: bool,
+    custom_path: String,
     bench_size: usize,
     bench_passes: usize,
     bench_drive: usize,
@@ -368,6 +369,7 @@ impl App {
             cleanup_summary_msg: String::new(),
             cleanup_reboot_msg: String::new(),
             reboot_after_cleanup: false,
+            custom_path: String::new(),
             bench_size,
             bench_passes,
             bench_drive,
@@ -2611,7 +2613,7 @@ impl App {
 
         // Items card (11 rows, scrollable so the log console always stays visible)
         let card_top = head.max.y + 12.0;
-        let card_h = (rect.height() * 0.46).clamp(215.0, 290.0);
+        let card_h = (rect.height() * 0.40).clamp(200.0, 270.0);
         let card = Rect::from_min_size(Pos2::new(rect.min.x, card_top), Vec2::new(rect.width(), card_h));
         ui.painter().rect_filled(card, CornerRadius::same(6), C_CARD_BG);
         ui.painter().rect_stroke(card, CornerRadius::same(6), Stroke::new(1.0, C_BORDER2), StrokeKind::Inside);
@@ -2746,8 +2748,86 @@ impl App {
                 }
             });
 
+        // Custom path cleanup bar: arbitrary folder/file, same next-boot deletion path as User Temp.
+        let path_bar = Rect::from_min_size(
+            Pos2::new(rect.min.x, card.max.y + 8.0),
+            Vec2::new(rect.width(), 34.0),
+        );
+        {
+            let p = ui.painter();
+            p.rect_filled(path_bar, CornerRadius::same(6), C_CARD_BG);
+            p.rect_stroke(path_bar, CornerRadius::same(6), Stroke::new(1.0, C_BORDER2), StrokeKind::Inside);
+        }
+        let pick_w = 106.0;
+        let del_w = 190.0;
+        let btn_gap = 6.0;
+        let btn_h = 24.0;
+        let btn_y = path_bar.center().y - btn_h * 0.5;
+        let del_r = Rect::from_min_size(
+            Pos2::new(path_bar.max.x - 6.0 - del_w, btn_y),
+            Vec2::new(del_w, btn_h),
+        );
+        let file_r = Rect::from_min_size(
+            Pos2::new(del_r.min.x - btn_gap - pick_w, btn_y),
+            Vec2::new(pick_w, btn_h),
+        );
+        let folder_r = Rect::from_min_size(
+            Pos2::new(file_r.min.x - btn_gap - pick_w, btn_y),
+            Vec2::new(pick_w, btn_h),
+        );
+        let field_x = path_bar.min.x + 6.0;
+        let field_r = Rect::from_min_size(
+            Pos2::new(field_x, btn_y),
+            Vec2::new((folder_r.min.x - btn_gap - field_x).max(120.0), btn_h),
+        );
+        ui.painter().rect_filled(field_r, CornerRadius::same(4), C_FIELD_BG);
+        ui.painter().rect_stroke(
+            field_r,
+            CornerRadius::same(4),
+            Stroke::new(1.0, C_FIELD_BORDER),
+            StrokeKind::Inside,
+        );
+        let path_edit = egui::TextEdit::singleline(&mut self.custom_path)
+            .id_salt("cleanup_custom_path")
+            .hint_text(t(lang, "CustomPathHint"))
+            .font(FontId::proportional(12.0))
+            .text_color(C_TEXT)
+            .frame(egui::Frame::NONE)
+            .margin(egui::Margin::symmetric(6, 4))
+            .desired_width(field_r.width());
+        let path_edit_resp = ui.put(field_r, path_edit);
+        let path_enter = path_edit_resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+
+        if self.button(ui, folder_r, t(lang, "BtnPickFolder"), C_FIELD_BG, C_TEXT, 11.5, 5, !busy).clicked() && !busy {
+            if let Some(picked) = win::pick_folder_dialog(t(lang, "PickFolderTitle")) {
+                self.custom_path = picked;
+            }
+        }
+        if self.button(ui, file_r, t(lang, "BtnPickFile"), C_FIELD_BG, C_TEXT, 11.5, 5, !busy).clicked() && !busy {
+            if let Some(picked) = win::pick_file_dialog(t(lang, "PickFileTitle")) {
+                self.custom_path = picked;
+            }
+        }
+        let has_custom = !self.custom_path.trim().is_empty();
+        let delete_path_clicked = self
+            .button(ui, del_r, t(lang, "BtnDeletePath"), Color32::from_rgb(58, 44, 16), C_AMBER, 11.5, 5, !busy && has_custom)
+            .clicked();
+        if (delete_path_clicked || path_enter) && !busy && has_custom {
+            self.cleanup_summary_msg.clear();
+            self.cleanup_reboot_msg.clear();
+            self.cleanup_logs.clear();
+            self.cleanup_progress = 0.0;
+            self.cleanup_cancel.store(false, Ordering::Relaxed);
+            self.cleanup_run_rx = Some(cleanup::run_custom_cleanup_async(
+                std::path::PathBuf::from(self.custom_path.trim()),
+                self.cleanup_cancel.clone(),
+            ));
+            self.reboot_after_cleanup = true;
+            self.status_text = t(lang, "BtnDeletePath").to_string();
+        }
+
         // Progress bar
-        let bar_y = card.max.y + 10.0;
+        let bar_y = path_bar.max.y + 8.0;
         let bar_r = Rect::from_min_size(Pos2::new(rect.min.x, bar_y), Vec2::new(rect.width(), 6.0));
         ui.painter().rect_filled(bar_r, CornerRadius::same(3), C_BORDER);
         if self.cleanup_progress > 0.0 {

@@ -392,3 +392,86 @@ pub fn enumerate_files(root: &str, max_files: usize) -> Vec<String> {
     }
     files
 }
+
+
+/// Native folder picker used by the System Cleanup tab's arbitrary-path cleanup.
+pub fn pick_folder_dialog(title: &str) -> Option<String> {
+    use windows_sys::Win32::System::Com::{
+        CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED,
+        COINIT_DISABLE_OLE1DDE,
+    };
+    use windows_sys::Win32::UI::Shell::{
+        SHBrowseForFolderW, SHGetPathFromIDListW, BIF_EDITBOX, BIF_NEWDIALOGSTYLE,
+        BIF_RETURNONLYFSDIRS, BROWSEINFOW,
+    };
+
+    let hr = unsafe {
+        CoInitializeEx(
+            std::ptr::null(),
+            (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32,
+        )
+    };
+    let did_init = hr == 0 || hr == 1;
+
+    let title_w = wide(title);
+    let mut display = vec![0u16; 260];
+    let mut bi: BROWSEINFOW = unsafe { std::mem::zeroed() };
+    bi.hwndOwner = std::ptr::null_mut();
+    bi.pidlRoot = std::ptr::null_mut();
+    bi.pszDisplayName = display.as_mut_ptr();
+    bi.lpszTitle = title_w.as_ptr();
+    bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_EDITBOX;
+
+    let pidl = unsafe { SHBrowseForFolderW(&bi) };
+    let mut result = None;
+    if !pidl.is_null() {
+        let mut path = vec![0u16; 32768];
+        let ok = unsafe { SHGetPathFromIDListW(pidl, path.as_mut_ptr()) };
+        if ok != 0 {
+            let p = from_wide(&path);
+            if !p.is_empty() {
+                result = Some(p);
+            }
+        }
+        unsafe {
+            CoTaskMemFree(pidl as *const std::ffi::c_void);
+        }
+    }
+    if did_init {
+        unsafe {
+            CoUninitialize();
+        }
+    }
+    result
+}
+
+/// Native single-file picker used by the System Cleanup tab's arbitrary-path cleanup.
+pub fn pick_file_dialog(title: &str) -> Option<String> {
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST,
+        OPENFILENAMEW,
+    };
+
+    let title_w = wide(title);
+    let filter: Vec<u16> = "All files\0*.*\0\0".encode_utf16().collect();
+    let mut file_buf = vec![0u16; 32768];
+    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    ofn.hwndOwner = std::ptr::null_mut();
+    ofn.lpstrFilter = filter.as_ptr();
+    ofn.lpstrFile = file_buf.as_mut_ptr();
+    ofn.nMaxFile = file_buf.len() as u32;
+    ofn.lpstrTitle = title_w.as_ptr();
+    ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+    let ok = unsafe { GetOpenFileNameW(&mut ofn) };
+    if ok == 0 {
+        return None;
+    }
+    let p = from_wide(&file_buf);
+    if p.is_empty() {
+        None
+    } else {
+        Some(p)
+    }
+}

@@ -1235,3 +1235,136 @@ pub fn run_cleanup_async(
     });
     rx
 }
+
+
+/// Delete one arbitrary folder or file, scheduling locked entries for the next normal boot.
+/// Returns the same CleanupEvent stream as the built-in cleanup targets so the UI can reuse
+/// its progress/log/finished and reboot handling.
+pub fn run_custom_cleanup_async(path: PathBuf, cancel: Arc<AtomicBool>) -> Receiver<CleanupEvent> {
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let mut total_files = 0usize;
+        let mut total_bytes = 0u64;
+        let mut scheduled_files = 0usize;
+        let mut scheduled_bytes = 0u64;
+
+        let _ = tx.send(CleanupEvent::Progress(0.01));
+        let _ = tx.send(CleanupEvent::Log(format!(
+            "Cleaning selected path: {}",
+            path.display()
+        )));
+
+        let md = match std::fs::symlink_metadata(&path) {
+            Ok(m) => m,
+            Err(e) => {
+                let _ = tx.send(CleanupEvent::Log(format!(
+                    "  [Skip] cannot read selected path: {} ({})",
+                    path.display(),
+                    e
+                )));
+                let _ = tx.send(CleanupEvent::Finished {
+                    total_files: 0,
+                    total_bytes: 0,
+                    scheduled_files: 0,
+                    scheduled_bytes: 0,
+                });
+                return;
+            }
+        };
+
+        let ft = md.file_type();
+        if ft.is_dir() {
+            let (f, b, sf, sb) = clean_dir_contents(
+                &path,
+                "Selected Folder",
+                &cancel,
+                &tx,
+                0.0,
+                1.0,
+                true,
+            );
+            total_files = f;
+            total_bytes = b;
+            scheduled_files = sf;
+            scheduled_bytes = sb;
+
+            if !cancel.load(Ordering::Relaxed) {
+                // Remove the selected folder itself after its contents are gone. If it is
+                // still locked/non-empty (blocked children), hand it to Session Manager
+                // after the child entries already registered above.
+                match std::fs::remove_dir(&path) {
+                    Ok(()) => {}
+                    Err(_) => {
+                        if append_pending_delete_entries(std::slice::from_ref(&path)) {
+                            scheduled_files = scheduled_files.saturating_add(1);
+                            let _ = tx.send(CleanupEvent::Log(format!(
+                                "  -> Selected folder itself scheduled for deletion at next normal boot: {}",
+                                path.display()
+                            )));
+                        } else {
+                            let _ = tx.send(CleanupEvent::Log(format!(
+                                "  [Warn] could not schedule selected folder: {}",
+                                path.display()
+                            )));
+                        }
+                    }
+                }
+            }
+        } else {
+            let size = md.len();
+            let mut removed = std::fs::remove_file(&path).is_ok();
+            if !removed {
+                // Retry once after clearing the read-only attribute, matching the built-in cleaner.
+                if let Ok(mut perms) = std::fs::metadata(&path).map(|m| m.permissions()) {
+                    if perms.readonly() {
+                        perms.set_readonly(false);
+                        let _ = std::fs::set_permissions(&path, perms);
+                        removed = std::fs::remove_file(&path).is_ok();
+                    }
+                }
+            }
+            if !removed && ft.is_symlink() {
+                // A directory symlink is removed with remove_dir rather than remove_file.
+                removed = std::fs::remove_dir(&path).is_ok();
+            }
+            if removed {
+                total_files = 1;
+                total_bytes = size;
+            } else if !cancel.load(Ordering::Relaxed) {
+                if append_pending_delete_entries(std::slice::from_ref(&path)) {
+                    scheduled_files = 1;
+                    scheduled_bytes = size;
+                    let _ = tx.send(CleanupEvent::Log(format!(
+                        "  -> Selected file scheduled for deletion at next normal boot: {}",
+                        path.display()
+                    )));
+                } else {
+                    let _ = tx.send(CleanupEvent::Log(format!(
+                        "  [Warn] could not schedule selected file: {}",
+                        path.display()
+                    )));
+                }
+            }
+        }
+
+        if cancel.load(Ordering::Relaxed) {
+            let _ = tx.send(CleanupEvent::Log(
+                "Selected-path cleanup cancelled by user.".to_string(),
+            ));
+        } else {
+            let _ = tx.send(CleanupEvent::Log(format!(
+                "  -> Selected path: {} files removed ({:.2} GB freed), {} items scheduled for next boot",
+                total_files,
+                total_bytes as f64 / (1024.0 * 1024.0 * 1024.0),
+                scheduled_files
+            )));
+        }
+        let _ = tx.send(CleanupEvent::Finished {
+            total_files,
+            total_bytes,
+            scheduled_files,
+            scheduled_bytes,
+        });
+    });
+    rx
+}

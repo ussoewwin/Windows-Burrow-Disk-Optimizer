@@ -313,6 +313,12 @@ const JA: &[(&str, &str)] = &[
     ("SmartApplied", "AAM/APM 設定を適用しました"),
     ("CleanRebootMsg", "次回の通常再起動時に削除: {0:N0} 件 ({1:F2} GB)"),
     ("BtnRebootDelete", "ユーザー一時ファイルを再起動時に削除"),
+    ("CustomPathHint", "フォルダ／ファイルのパス（再起動時に削除）"),
+    ("BtnPickFolder", "フォルダ選択"),
+    ("BtnPickFile", "ファイル選択"),
+    ("BtnDeletePath", "再起動時に削除"),
+    ("PickFolderTitle", "削除するフォルダを選択"),
+    ("PickFileTitle", "削除するファイルを選択"),
 ];
 
 const EN: &[(&str, &str)] = &[
@@ -495,6 +501,12 @@ const EN: &[(&str, &str)] = &[
     ("SmartApplied", "AAM/APM setting applied"),
     ("CleanRebootMsg", "Scheduled for deletion at next normal boot: {0:N0} items ({1:F2} GB)"),
     ("BtnRebootDelete", "Delete user temp files at next reboot"),
+    ("CustomPathHint", "Folder or file path (delete at reboot)"),
+    ("BtnPickFolder", "Select folder"),
+    ("BtnPickFile", "Select file"),
+    ("BtnDeletePath", "Delete at reboot"),
+    ("PickFolderTitle", "Select folder to delete"),
+    ("PickFileTitle", "Select file to delete"),
 ];
 
 const CS: &[(&str, &str)] = &[
@@ -677,6 +689,12 @@ const CS: &[(&str, &str)] = &[
     ("SmartApplied", "已应用 AAM/APM 设置"),
     ("CleanRebootMsg", "已计划在下次正常启动时删除: {0:N0} 项 ({1:F2} GB)"),
     ("BtnRebootDelete", "下次重启时删除用户临时文件"),
+    ("CustomPathHint", "文件夹或文件路径（重启时删除）"),
+    ("BtnPickFolder", "选择文件夹"),
+    ("BtnPickFile", "选择文件"),
+    ("BtnDeletePath", "重启时删除"),
+    ("PickFolderTitle", "选择要删除的文件夹"),
+    ("PickFileTitle", "选择要删除的文件"),
 ];
 
 const CT: &[(&str, &str)] = &[
@@ -859,6 +877,12 @@ const CT: &[(&str, &str)] = &[
     ("SmartApplied", "已套用 AAM/APM 設定"),
     ("CleanRebootMsg", "已排定於下次正常啟動時刪除: {0:N0} 項 ({1:F2} GB)"),
     ("BtnRebootDelete", "下次啟動時刪除使用者暫存檔案"),
+    ("CustomPathHint", "資料夾或檔案路徑（重新啟動時刪除）"),
+    ("BtnPickFolder", "選擇資料夾"),
+    ("BtnPickFile", "選擇檔案"),
+    ("BtnDeletePath", "重新啟動時刪除"),
+    ("PickFolderTitle", "選擇要刪除的資料夾"),
+    ("PickFileTitle", "選擇要刪除的檔案"),
 ];
 
 const FR: &[(&str, &str)] = &[
@@ -1041,6 +1065,12 @@ const FR: &[(&str, &str)] = &[
     ("SmartApplied", "Paramètre AAM/APM appliqué"),
     ("CleanRebootMsg", "Suppression planifiée au prochain démarrage normal : {0:N0} éléments ({1:F2} Go)"),
     ("BtnRebootDelete", "Supprimer les fichiers temp. utilisateur au redémarrage"),
+    ("CustomPathHint", "Chemin d'un dossier ou fichier (supprimer au redémarrage)"),
+    ("BtnPickFolder", "Dossier…"),
+    ("BtnPickFile", "Fichier…"),
+    ("BtnDeletePath", "Supprimer au redémarrage"),
+    ("PickFolderTitle", "Choisir le dossier à supprimer"),
+    ("PickFileTitle", "Choisir le fichier à supprimer"),
 ];
 
 const ES: &[(&str, &str)] = &[
@@ -1223,4 +1253,10 @@ const ES: &[(&str, &str)] = &[
     ("SmartApplied", "Ajuste AAM/APM aplicado"),
     ("CleanRebootMsg", "Eliminación programada para el próximo arranque normal: {0:N0} elementos ({1:F2} GB)"),
     ("BtnRebootDelete", "Eliminar archivos temporales de usuario al reiniciar"),
+    ("CustomPathHint", "Ruta de carpeta o archivo (eliminar al reiniciar)"),
+    ("BtnPickFolder", "Carpeta…"),
+    ("BtnPickFile", "Archivo…"),
+    ("BtnDeletePath", "Eliminar al reiniciar"),
+    ("PickFolderTitle", "Seleccionar carpeta para eliminar"),
+    ("PickFileTitle", "Seleccionar archivo para eliminar"),
 ];
