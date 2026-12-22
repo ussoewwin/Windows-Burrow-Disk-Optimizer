@@ -1,5 +1,10 @@
 # Changelog
 
+## Version 1.0.9
+
+- **Delete Arbitrary Folder or File at Next Reboot**: Added a path field with **Select folder** / **Select file** native pickers and a **Delete at reboot** button (localized in all six languages) below the System Cleanup target list. The chosen path is queued directly in `PendingFileRenameOperations` without immediate deletion, and BurrowDiskOptimizer restarts Windows so the Session Manager removes it during the next boot.
+- See [Release Notes v1.0.9](https://github.com/ussoewwin/Windows-Burrow-Disk-Optimizer/releases/tag/v1.0.9) for details.
+
 ## Version 1.0.8
 
 - **Six New Cleanup Targets (13 in Total)**: Expanded the **System Cleanup** tab from 7 to 13 targets with a scrollable list: Topaz Video preview & thumbnail caches (`project.tvai` preserved), Ollama updater leftovers (`updates_v2` / `updates`), DriverUpdater download cache (`DriverUpdater\Downloads`), AppData dev / build / updater caches (`npm-cache`, `puccinialin`, `ort.pyke.io`, `zwork-updater`), Playwright browser binaries (`ms-playwright`), and old unused DriverStore driver packages (active `Control\Class` drivers protected; removed with `pnputil /delete-driver`, never `/force`).
