@@ -1235,24 +1235,20 @@ pub fn run_cleanup_async(
     });
     rx
 }
-
-
-/// Delete one arbitrary folder or file, scheduling locked entries for the next normal boot.
-/// Returns the same CleanupEvent stream as the built-in cleanup targets so the UI can reuse
-/// its progress/log/finished and reboot handling.
+/// Queue one arbitrary folder or file for deletion at the next normal boot.
+/// No immediate deletion is attempted: every entry is registered in
+/// PendingFileRenameOperations and the UI performs the normal reboot flow.
 pub fn run_custom_cleanup_async(path: PathBuf, cancel: Arc<AtomicBool>) -> Receiver<CleanupEvent> {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
-        let mut total_files = 0usize;
-        let mut total_bytes = 0u64;
-        let mut scheduled_files = 0usize;
-        let mut scheduled_bytes = 0u64;
-
         let _ = tx.send(CleanupEvent::Progress(0.01));
         let _ = tx.send(CleanupEvent::Log(format!(
-            "Cleaning selected path: {}",
+            "Scheduling selected path for deletion at next normal boot: {}",
             path.display()
         )));
+
+        let mut scheduled_files = 0usize;
+        let mut scheduled_bytes = 0u64;
 
         let md = match std::fs::symlink_metadata(&path) {
             Ok(m) => m,
@@ -1272,96 +1268,88 @@ pub fn run_custom_cleanup_async(path: PathBuf, cancel: Arc<AtomicBool>) -> Recei
             }
         };
 
-        let ft = md.file_type();
-        if ft.is_dir() {
-            let (f, b, sf, sb) = clean_dir_contents(
-                &path,
-                "Selected Folder",
-                &cancel,
-                &tx,
-                0.0,
-                1.0,
-                true,
-            );
-            total_files = f;
-            total_bytes = b;
-            scheduled_files = sf;
-            scheduled_bytes = sb;
-
-            if !cancel.load(Ordering::Relaxed) {
-                // Remove the selected folder itself after its contents are gone. If it is
-                // still locked/non-empty (blocked children), hand it to Session Manager
-                // after the child entries already registered above.
-                match std::fs::remove_dir(&path) {
-                    Ok(()) => {}
-                    Err(_) => {
-                        if append_pending_delete_entries(std::slice::from_ref(&path)) {
-                            scheduled_files = scheduled_files.saturating_add(1);
-                            let _ = tx.send(CleanupEvent::Log(format!(
-                                "  -> Selected folder itself scheduled for deletion at next normal boot: {}",
-                                path.display()
-                            )));
-                        } else {
-                            let _ = tx.send(CleanupEvent::Log(format!(
-                                "  [Warn] could not schedule selected folder: {}",
-                                path.display()
-                            )));
+        let mut total_bytes = 0u64;
+        let pending: Vec<PathBuf> = if md.file_type().is_dir() {
+            let mut files: Vec<PathBuf> = Vec::new();
+            let mut dirs: Vec<PathBuf> = Vec::new();
+            let mut stack = vec![path.clone()];
+            while let Some(dir) = stack.pop() {
+                if cancel.load(Ordering::Relaxed) {
+                    break;
+                }
+                match std::fs::read_dir(&dir) {
+                    Ok(rd) => {
+                        for entry in rd.flatten() {
+                            let p = entry.path();
+                            match std::fs::symlink_metadata(&p) {
+                                Ok(m) if m.file_type().is_dir() => {
+                                    dirs.push(p.clone());
+                                    stack.push(p);
+                                }
+                                Ok(m) => {
+                                    total_bytes = total_bytes.saturating_add(m.len());
+                                    files.push(p);
+                                }
+                                Err(_) => {
+                                    files.push(p);
+                                }
+                            }
                         }
                     }
-                }
-            }
-        } else {
-            let size = md.len();
-            let mut removed = std::fs::remove_file(&path).is_ok();
-            if !removed {
-                // Retry once after clearing the read-only attribute, matching the built-in cleaner.
-                if let Ok(mut perms) = std::fs::metadata(&path).map(|m| m.permissions()) {
-                    if perms.readonly() {
-                        perms.set_readonly(false);
-                        let _ = std::fs::set_permissions(&path, perms);
-                        removed = std::fs::remove_file(&path).is_ok();
+                    Err(e) => {
+                        let _ = tx.send(CleanupEvent::Log(format!(
+                            "  [Warn] cannot enumerate {}: {}",
+                            dir.display(),
+                            e
+                        )));
                     }
                 }
+                let _ = tx.send(CleanupEvent::Progress(0.5));
             }
-            if !removed && ft.is_symlink() {
-                // A directory symlink is removed with remove_dir rather than remove_file.
-                removed = std::fs::remove_dir(&path).is_ok();
-            }
-            if removed {
-                total_files = 1;
-                total_bytes = size;
-            } else if !cancel.load(Ordering::Relaxed) {
-                if append_pending_delete_entries(std::slice::from_ref(&path)) {
-                    scheduled_files = 1;
-                    scheduled_bytes = size;
-                    let _ = tx.send(CleanupEvent::Log(format!(
-                        "  -> Selected file scheduled for deletion at next normal boot: {}",
-                        path.display()
-                    )));
-                } else {
-                    let _ = tx.send(CleanupEvent::Log(format!(
-                        "  [Warn] could not schedule selected file: {}",
-                        path.display()
-                    )));
-                }
-            }
-        }
+
+            let mut pending = Vec::new();
+            pending.extend(files);
+            dirs.sort_by(|a, b| {
+                b.components()
+                    .count()
+                    .cmp(&a.components().count())
+                    .then_with(|| b.as_os_str().len().cmp(&a.as_os_str().len()))
+            });
+            pending.extend(dirs);
+            pending.push(path.clone());
+            pending
+        } else {
+            total_bytes = md.len();
+            vec![path.clone()]
+        };
 
         if cancel.load(Ordering::Relaxed) {
             let _ = tx.send(CleanupEvent::Log(
                 "Selected-path cleanup cancelled by user.".to_string(),
             ));
-        } else {
+        } else if pending.is_empty() {
             let _ = tx.send(CleanupEvent::Log(format!(
-                "  -> Selected path: {} files removed ({:.2} GB freed), {} items scheduled for next boot",
-                total_files,
-                total_bytes as f64 / (1024.0 * 1024.0 * 1024.0),
-                scheduled_files
+                "  [Skip] nothing to schedule: {}",
+                path.display()
             )));
+        } else if append_pending_delete_entries(&pending) {
+            scheduled_files = pending.len();
+            scheduled_bytes = total_bytes;
+            let _ = tx.send(CleanupEvent::Log(format!(
+                "  -> Selected path queued for deletion at next normal boot: {} items ({:.2} GB)",
+                scheduled_files,
+                scheduled_bytes as f64 / (1024.0 * 1024.0 * 1024.0)
+            )));
+        } else {
+            let _ = tx.send(CleanupEvent::Log(
+                "  [Warn] could not register pending deletes (PendingFileRenameOperations)".to_string(),
+            ));
         }
+
+        let _ = tx.send(CleanupEvent::Progress(0.98));
         let _ = tx.send(CleanupEvent::Finished {
-            total_files,
-            total_bytes,
+            total_files: 0,
+            total_bytes: 0,
             scheduled_files,
             scheduled_bytes,
         });
