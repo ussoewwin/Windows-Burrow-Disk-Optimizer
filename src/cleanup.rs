@@ -1235,9 +1235,157 @@ pub fn run_cleanup_async(
     });
     rx
 }
+// ---------------------------------------------------------------------------
+// Dedicated reboot-scheduling code for the arbitrary-path feature only.
+// User Temp (run_cleanup_async / clean_dir_contents / append_pending_delete_entries)
+// is never routed through these functions.
+// ---------------------------------------------------------------------------
+
+/// Serialize (source, empty-destination) pairs into a valid REG_MULTI_SZ value
+/// with exactly one trailing list terminator.
+fn encode_custom_pending_pairs(pairs: &[(String, String)]) -> Vec<u16> {
+    let mut out: Vec<u16> = Vec::new();
+    for (src, dst) in pairs {
+        out.extend(src.encode_utf16());
+        out.push(0);
+        out.extend(dst.encode_utf16());
+        out.push(0);
+    }
+    out.push(0);
+    out
+}
+
+/// Write delete entries for PendingFileRenameOperations.
+///
+/// Fix vs. naive append:
+/// - The existing list is walked string-by-string from the start. Stopping at the
+///   first empty string (list terminator) and re-appending exactly one list terminator
+///   prevents an embedded empty destination from being misread as the list end
+///   (which otherwise shifts subsequent source/destination pairs).
+/// - Uses `\??\` NT paths (standard MoveFileEx layout) with an empty destination.
+fn append_custom_pending_file_renames(paths: &[PathBuf]) -> bool {
+    if paths.is_empty() {
+        return false;
+    }
+    let mut hkey: HKEY = std::ptr::null_mut();
+    let subkey = wide(r"SYSTEM\CurrentControlSet\Control\Session Manager");
+    let status = unsafe {
+        RegOpenKeyExW(
+            HKEY_LOCAL_MACHINE,
+            subkey.as_ptr(),
+            0,
+            KEY_READ | KEY_SET_VALUE | KEY_WOW64_64KEY,
+            &mut hkey,
+        )
+    };
+    if status != ERROR_SUCCESS {
+        return false;
+    }
+
+    let name = wide("PendingFileRenameOperations");
+    let mut pairs: Vec<(String, String)> = Vec::new();
+    let mut ok = true;
+    let mut reg_type: u32 = 0;
+    let mut byte_len: u32 = 0;
+    let probe = unsafe {
+        RegQueryValueExW(
+            hkey,
+            name.as_ptr(),
+            std::ptr::null_mut(),
+            &mut reg_type,
+            std::ptr::null_mut(),
+            &mut byte_len,
+        )
+    };
+    if probe == ERROR_SUCCESS {
+        if reg_type == REG_MULTI_SZ && byte_len >= 2 {
+            let mut raw: Vec<u16> = vec![0u16; (byte_len as usize / 2) + 2];
+            let mut read_len = byte_len;
+            let read = unsafe {
+                RegQueryValueExW(
+                    hkey,
+                    name.as_ptr(),
+                    std::ptr::null_mut(),
+                    &mut reg_type,
+                    raw.as_mut_ptr() as *mut u8,
+                    &mut read_len,
+                )
+            };
+            if read == ERROR_SUCCESS {
+                raw.truncate(read_len as usize / 2);
+                let mut i = 0usize;
+                while i < raw.len() && raw[i] != 0 {
+                    let start = i;
+                    while i < raw.len() && raw[i] != 0 {
+                        i += 1;
+                    }
+                    if i >= raw.len() {
+                        ok = false;
+                        break;
+                    }
+                    let src = from_wide_slice(&raw[start..i]);
+                    i += 1; // NUL of source
+                    if i >= raw.len() {
+                        ok = false;
+                        break;
+                    }
+                    let dst_start = i;
+                    while i < raw.len() && raw[i] != 0 {
+                        i += 1;
+                    }
+                    if i >= raw.len() {
+                        ok = false;
+                        break;
+                    }
+                    let dst = from_wide_slice(&raw[dst_start..i]);
+                    i += 1; // NUL of destination
+                    pairs.push((src, dst));
+                }
+            } else {
+                ok = false;
+            }
+        } else if reg_type != REG_MULTI_SZ || byte_len != 0 {
+            ok = false;
+        }
+    } else if probe != ERROR_FILE_NOT_FOUND {
+        ok = false;
+    }
+
+    if ok {
+        for path in paths {
+            let p_str = path.as_os_str().to_string_lossy().to_string();
+            let nt_src = if p_str.starts_with("\\\\?\\") {
+                format!("\\??\\{}", &p_str[4..])
+            } else if p_str.starts_with("\\??\\") {
+                p_str.clone()
+            } else {
+                format!("\\??\\{}", p_str)
+            };
+            pairs.push((nt_src, String::new()));
+        }
+        let data = encode_custom_pending_pairs(&pairs);
+        let written = unsafe {
+            RegSetValueExW(
+                hkey,
+                name.as_ptr(),
+                0,
+                REG_MULTI_SZ,
+                data.as_ptr() as *const u8,
+                (data.len() * 2) as u32,
+            )
+        };
+        ok = written == ERROR_SUCCESS;
+    }
+
+    unsafe {
+        RegCloseKey(hkey);
+    }
+    ok
+}
+
 /// Queue one arbitrary folder or file for deletion at the next normal boot.
-/// No immediate deletion is attempted: every entry is registered in
-/// PendingFileRenameOperations and the UI performs the normal reboot flow.
+/// Registers all entries (files and directories, deepest-first) in PendingFileRenameOperations
+/// and lets the UI restart Windows.
 pub fn run_custom_cleanup_async(path: PathBuf, cancel: Arc<AtomicBool>) -> Receiver<CleanupEvent> {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
@@ -1332,7 +1480,7 @@ pub fn run_custom_cleanup_async(path: PathBuf, cancel: Arc<AtomicBool>) -> Recei
                 "  [Skip] nothing to schedule: {}",
                 path.display()
             )));
-        } else if append_pending_delete_entries(&pending) {
+        } else if append_custom_pending_file_renames(&pending) {
             scheduled_files = pending.len();
             scheduled_bytes = total_bytes;
             let _ = tx.send(CleanupEvent::Log(format!(
